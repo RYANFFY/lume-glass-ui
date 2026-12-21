@@ -51,12 +51,14 @@ constexpr UINT EdgeSummonRequested = WM_APP + 0x7b7;
 constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
 constexpr UINT_PTR EdgeSummonTimer = 0x7b8;
 constexpr UINT_PTR MotionTimer = 0x7b9;
+constexpr UINT_PTR RecycleTimer = 0x7ba;
 constexpr UINT EdgeSummonDwellMs = 150;
 constexpr int SummonHotkeyId = 0x7b6;
 // LumeWidgetMenu command codes for the Dock menus.
 enum Command : UINT {
-    Close = 1, CloseWindow = 24, NoMaterial = 7, Liquid = 8, Frosted = 9, Settings = 11,
+    Close = 1, NoMaterial = 7, Liquid = 8, Frosted = 9, Settings = 11,
     Pin = 20, Unpin = 21, Reveal = 22, RemoveAdded = 23, AddFiles = 30, AddFolders = 31,
+    Open = 25, EmptyRecycleBin = 26, CloseWindow = 24,
     NewCollectionCommand = 40, RenameCollectionCommand = 40, DeleteCollectionCommand = 41,
     RemoveFromCollectionCommand = 42
 };
@@ -228,13 +230,20 @@ struct DockSession::Impl {
     unsigned iconPixels = 0;
     OrganizerIconCache icons;
     enum class Artwork { Launchpad, RecycleBin, ControlCenter, SystemTray, Count };
-    struct ArtworkSlot { std::shared_ptr<const WidgetBitmap> bitmap; bool attempted = false; };
+    struct ArtworkSlot {
+        std::shared_ptr<const WidgetBitmap> bitmap;
+        bool attempted = false;
+        std::string theme;
+    };
     std::array<ArtworkSlot, static_cast<std::size_t>(Artwork::Count)> artwork;
     std::filesystem::path artworkDirectory;
+    bool recycleFull = false;
+    ULONGLONG recycleCheckedAt = 0;
     std::shared_ptr<std::atomic_bool> iconNotificationPending=std::make_shared<std::atomic_bool>(false);
     std::vector<std::unique_ptr<DockWindow>> docks;
     std::vector<DisplayMonitor> screens, projected;
     ULONGLONG checkedScreens = 0;
+    ULONGLONG autoClassifiedAt = 0;
     std::size_t activeSlot = 0, summonedSlot = 0;
     DockWindow& ActiveDock() const { return *docks[activeSlot]; }
     DockWindowPorts Ports(std::size_t slot) {
@@ -383,6 +392,11 @@ struct DockSession::Impl {
         screens = ReadScreens();
         Load();
         BindLegacyScreen();
+        if (prefs.launchpadAutoClassify) {
+            auto classified = prefs;
+            if (dock::AutoClassify(classified, dock_sources::DesktopPaths(), pathKey) && Save(classified))
+                prefs = std::move(classified);
+        }
     }
     LaunchpadPorts PopupPorts() {
         LaunchpadPorts p;
@@ -536,6 +550,21 @@ struct DockSession::Impl {
         look.reflectionRatio = value.reflectionRatio;
         look.reflectionTransparency = value.reflectionTransparency;
         look.iconScale = value.iconScale;
+        look.hoverMagnification = value.hoverMagnification;
+        look.hoverRange = value.hoverRange;
+        look.iconTheme = value.iconTheme;
+        look.showRunningIndicator = value.showRunningIndicator;
+        look.runningIndicatorStyle = value.runningIndicatorStyle;
+        look.runningIndicatorSize = value.runningIndicatorSize;
+        look.runningIndicatorOffset = value.runningIndicatorOffset;
+        look.showLabels = value.showLabels;
+        look.labelFontSize = value.labelFontSize;
+        look.labelTextColor = value.labelTextColor;
+        look.labelBackgroundColor = value.labelBackgroundColor;
+        look.labelBackgroundOpacity = value.labelBackgroundOpacity;
+        look.labelCornerRadius = value.labelCornerRadius;
+        look.doubleClickLaunch = value.doubleClickLaunch;
+        look.performanceMode = value.performanceMode;
         look.position = value.position;
         look.positionMode = value.positionMode;
         look.positionOffset = value.positionOffset;
@@ -558,6 +587,22 @@ struct DockSession::Impl {
         value.screen = -1;
         value.screenIdentity.clear();
         value.iconScale = dock::DefaultIconScale;
+        value.hoverMagnification = dock::DefaultHoverMagnification;
+        value.hoverRange = dock::DefaultHoverRange;
+        value.iconTheme = dock::DefaultIconTheme;
+        value.showRunningIndicator = true;
+        value.runningIndicatorStyle = dock::RunningIndicatorStyle::Dot;
+        value.runningIndicatorSize = dock::DefaultRunningIndicatorSize;
+        value.runningIndicatorOffset = dock::DefaultRunningIndicatorOffset;
+        value.showLabels = true;
+        value.labelFontSize = dock::DefaultLabelFontSize;
+        value.labelTextColor = dock::DefaultLabelTextColor;
+        value.labelBackgroundColor = dock::DefaultLabelBackgroundColor;
+        value.labelBackgroundOpacity = dock::DefaultLabelBackgroundOpacity;
+        value.labelCornerRadius = dock::DefaultLabelCornerRadius;
+        value.doubleClickLaunch = false;
+        value.fullContextMenu = false;
+        value.performanceMode = dock::PerformanceMode::Quality;
         value.position = dock::DefaultPosition;
         value.positionMode = dock::PositionCenter;
         value.positionOffset = dock::DefaultPositionOffset;
@@ -566,6 +611,8 @@ struct DockSession::Impl {
         value.launchpadScale=dock::DefaultLaunchpadScale;
         value.launchpadIconScale=dock::DefaultLaunchpadIconScale;
         value.launchpadMaximized = false;
+        value.launchpadReflowAnimation = true;
+        value.launchpadAutoClassify = true;
         value.lumeVisible = true;
         value.lumePosition = 0;
     }
@@ -590,6 +637,16 @@ struct DockSession::Impl {
             {"reflection", prefs.reflection}, {"showRunning", prefs.showRunning}, {"runningPreview", prefs.runningPreview},
             {"animation",prefs.animation},{"animateRestore",prefs.animateRestore},{"animateLaunch",prefs.animateLaunch},
             {"animateClose",prefs.animateClose},{"animationDuration",prefs.animationDuration}, {"iconScale", prefs.iconScale},
+            {"hoverMagnification", prefs.hoverMagnification}, {"hoverRange", prefs.hoverRange},
+            {"iconTheme", prefs.iconTheme},
+            {"showRunningIndicator", prefs.showRunningIndicator},
+            {"runningIndicatorStyle", dock::RunningIndicatorStyleName(prefs.runningIndicatorStyle)},
+            {"runningIndicatorSize", prefs.runningIndicatorSize}, {"runningIndicatorOffset", prefs.runningIndicatorOffset},
+            {"showLabels", prefs.showLabels}, {"labelFontSize", prefs.labelFontSize},
+            {"labelTextColor", prefs.labelTextColor}, {"labelBackgroundColor", prefs.labelBackgroundColor},
+            {"labelBackgroundOpacity", prefs.labelBackgroundOpacity}, {"labelCornerRadius", prefs.labelCornerRadius},
+            {"doubleClickLaunch", prefs.doubleClickLaunch}, {"fullContextMenu", prefs.fullContextMenu},
+            {"performanceMode", dock::PerformanceModeName(prefs.performanceMode)},
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
             {"showNotificationArea", prefs.showNotificationArea},
@@ -598,6 +655,8 @@ struct DockSession::Impl {
             {"summonHotkeyRegistered",summonHotkeyRegistered},
             {"launchpadScale",prefs.launchpadScale},{"launchpadIconScale",prefs.launchpadIconScale},
             {"launchpadMaximized",prefs.launchpadMaximized},{"launchpadRemoved",prefs.removed.size()},
+            {"launchpadReflowAnimation",prefs.launchpadReflowAnimation},
+            {"launchpadAutoClassify",prefs.launchpadAutoClassify},
             {"position", prefs.position},
             {"positionMode",prefs.positionMode==dock::PositionLeft?"left":prefs.positionMode==dock::PositionRight?"right":"center"},
             {"positionOffset",prefs.positionOffset}, {"bottomOffset", prefs.bottomOffset}, {"iconSpacing", prefs.iconSpacing},
@@ -611,9 +670,16 @@ struct DockSession::Impl {
         static constexpr std::array names{L"launchpad.png", L"recycle-bin.png", L"control-center.png", L"system-tray.png"};
         const auto index = static_cast<std::size_t>(id);
         auto& cached = artwork[index];
-        if (!cached.attempted && !artworkDirectory.empty()) {
+        if ((!cached.attempted || cached.theme != prefs.iconTheme) && !artworkDirectory.empty()) {
             cached.attempted = true;
-            cached.bitmap = ReadDockArtwork(artworkDirectory / names[index]);
+            cached.theme = prefs.iconTheme;
+            cached.bitmap.reset();
+            if (prefs.iconTheme != dock::DefaultIconTheme)
+                cached.bitmap = ReadDockArtwork(artworkDirectory / names[index]);
+            else if (id == Artwork::SystemTray)
+                cached.bitmap = ReadDockArtwork(artworkDirectory / L"themes/minimal/system-tray.png");
+            else if (id == Artwork::ControlCenter)
+                cached.bitmap = ReadDockArtwork(artworkDirectory / L"themes/minimal/control-center.png");
         }
         return cached.bitmap;
     }
@@ -708,11 +774,39 @@ struct DockSession::Impl {
             if (dock::MotionKey(items[i]) == key) return i;
         return DockWindow::None;
     }
+    void PollRecycleState(bool force = false) {
+        const auto now = GetTickCount64();
+        if (!force && recycleCheckedAt && now - recycleCheckedAt < 450) return;
+        recycleCheckedAt = now;
+        SHQUERYRBINFO info{sizeof(info)};
+        if (FAILED(SHQueryRecycleBinW(nullptr, &info))) return;
+        const bool full = info.i64NumItems > 0;
+        if (full == recycleFull) return;
+        recycleFull = full;
+        std::vector<std::wstring> recyclePaths;
+        for (const auto& item : items)
+            if ((item.kind == dock::Kind::Pinned || item.kind == dock::Kind::Running) &&
+                !item.path.empty() && RecycleBinItem(item.path))
+                recyclePaths.push_back(OrganizerWide(item.path));
+        if (!recyclePaths.empty()) {
+            icons.Invalidate(recyclePaths);
+            UpdateIcons();
+        }
+    }
     bool Refresh(bool force = false) {
         if (!ready) return false;
         if (gameIdle && !force && !summoned) return true;
-        bool inventoryChanged = false;
+        bool inventoryChanged = false, classificationsChanged = false;
         const auto now = GetTickCount64();
+        PollRecycleState(force);
+        if (prefs.launchpadAutoClassify && (force || now - autoClassifiedAt >= 5000)) {
+            autoClassifiedAt = now;
+            auto classified = prefs;
+            if (dock::AutoClassify(classified, dock_sources::DesktopPaths(), pathKey) && Save(classified)) {
+                prefs = std::move(classified);
+                classificationsChanged = true;
+            }
+        }
         if (force || now - checkedScreens >= 1000) {
             checkedScreens = now;
             auto inventory = ReadScreens();
@@ -728,9 +822,14 @@ struct DockSession::Impl {
         auto running = dock_sources::RunningApps();
         // The right side represents open apps independently of pinned shortcuts
         // and collections on the left.
-        const bool managerOpen = managerVisible && managerVisible();
-        if (managerOpen && options.managerWindow && !lumePath.empty())
-            running.push_back({lumePath, "Lume", false, reinterpret_cast<std::uint64_t>(options.managerWindow())});
+        const HWND managerWindow=options.managerWindow ? options.managerWindow() : nullptr;
+        // Minimized windows remain WS_VISIBLE while the page lifecycle reports
+        // hidden. Keep Lume in the Running section in that state; only a real
+        // hide-to-background removes it.
+        const bool managerOpen=(managerVisible&&managerVisible())||
+            (managerWindow&&IsWindowVisible(managerWindow));
+        if (managerOpen && managerWindow && !lumePath.empty())
+            running.push_back({lumePath, "Lume", false, reinterpret_cast<std::uint64_t>(managerWindow)});
         auto next = dock::DockItemsFor(prefs, targets, running, pathKey, lumePath, managerOpen, collectionTargets);
         for (auto& item : next)
             if (item.kind == dock::Kind::Lume) item.running = managerOpen;
@@ -739,7 +838,8 @@ struct DockSession::Impl {
         // Dock re-shows and restacks instead of waiting for a process restart.
         if (!force && !moved && SameItems(next, items) && std::all_of(docks.begin(), docks.begin() + projected.size(),
                 [](const auto& window) { return window->LayersVisible(); })) {
-            if (inventoryChanged && notify) notify(State(), false);
+            if (classificationsChanged) launchpad.Refresh();
+            if ((inventoryChanged || classificationsChanged) && notify) notify(State(), false);
             return true;
         }
         items = std::move(next);
@@ -761,8 +861,9 @@ struct DockSession::Impl {
             }
         }
         UpdateIcons();
+        if (classificationsChanged) launchpad.Refresh();
         if (prefs.controlCenter) controlCenter.Prewarm(instance, ActiveDock().Handle(), ControlCenterLook());
-        if (inventoryChanged && !applying && notify) notify(State(), false);
+        if ((inventoryChanged || classificationsChanged) && !applying && notify) notify(State(), false);
         return true;
     }
     bool WantsEdgeSummon() const {
@@ -911,6 +1012,7 @@ struct DockSession::Impl {
         if (!gameIdle) {
             SetTimer(helper, PollTimer, 3000, nullptr);
             SetTimer(helper, PrepareTimer, 2500, nullptr);
+            SetTimer(helper, RecycleTimer, 500, nullptr);
         }
         return true;
     }
@@ -996,6 +1098,10 @@ struct DockSession::Impl {
             self->PollMotion();
             return 0;
         }
+        if (self && message == WM_TIMER && w == RecycleTimer) {
+            self->PollRecycleState();
+            return 0;
+        }
         if (self && message == WM_TIMER && (w == SettleTimer || w == PollTimer)) {
             if (w == SettleTimer) KillTimer(hwnd, SettleTimer);
             if (self->gameIdle && !self->summoned) return 0;
@@ -1023,6 +1129,7 @@ struct DockSession::Impl {
         ready = true;
         if (!Refresh(true)) return false;
         if (value.launchpadEnabled) {
+            launchpad.SetReflowAnimation(value.launchpadReflowAnimation);
             launchpad.SetMaterial(value.frosted, value.transparent, value.acrylic);
             collectionPopup.SetMaterial(value.frosted, value.transparent, value.acrylic);
             if (!launchpad.SetAppearance(value.launchpadScale, value.launchpadIconScale)) {
@@ -1102,12 +1209,14 @@ struct DockSession::Impl {
             KillTimer(helper,PollTimer);
             KillTimer(helper,SettleTimer);
             KillTimer(helper,PrepareTimer);
+            KillTimer(helper,RecycleTimer);
             launchpad.Hide();
             collectionPopup.Hide();
             playing.reset(); playingCheckedAt=0;
         } else {
             SetTimer(helper,PollTimer,3000,nullptr);
             SetTimer(helper,PrepareTimer,2500,nullptr);
+            SetTimer(helper,RecycleTimer,500,nullptr);
             Refresh(true);
         }
         if (prefs.summonMode == dock::SummonMode::Edge) UpdateSummonTriggers(true);
@@ -1551,7 +1660,9 @@ struct DockSession::Impl {
             ApplyDockMenuCommand(command, std::nullopt);
             return;
         }
-        if (!options.verification || options.shellContextMenu) {
+        // Keep the current Lume-styled menu as the default while allowing the
+        // complete Windows shell menu (including third-party verbs) on demand.
+        if (prefs.fullContextMenu && (!options.verification || options.shellContextMenu)) {
             const auto owner = ActiveDock().Handle();
             const auto path = ContextPath(*item);
             if (++nextMenuToken == 0) ++nextMenuToken;
@@ -1572,7 +1683,8 @@ struct DockSession::Impl {
             return LumeWidgetMenu::ShowDockItem(ActiveDock().Handle(), point, onDock, false, false,
                                                 true, prefs.frosted, prefs.transparent,
                                                 item->kind == dock::Kind::Running && !IsLumePath(item->path),
-                                                prefs.showStartMenu, true, prefs.acrylic);
+                                                prefs.showStartMenu, true, prefs.acrylic, true,
+                                                RecycleBinItem(item->path));
         });
         ApplyDockMenuCommand(command, item);
     }
@@ -1581,6 +1693,19 @@ struct DockSession::Impl {
         if (RequestMenuMaterial(command)) return;
         auto next = prefs;
         switch (command) {
+        case Open:
+            if (item) {
+                const auto key = dock::MotionKey(*item);
+                const auto found = std::find_if(items.begin(), items.end(), [&](const auto& entry) { return dock::MotionKey(entry) == key; });
+                if (found != items.end()) Activate(static_cast<std::size_t>(found - items.begin()));
+            }
+            break;
+        case EmptyRecycleBin:
+            if (item && !item->path.empty() && RecycleBinItem(item->path)) {
+                SHEmptyRecycleBinW(ActiveDock().Handle(), nullptr, SHERB_NOPROGRESSUI | SHERB_NOSOUND);
+                Refresh(true);
+            }
+            break;
         case NewCollectionCommand: CreateNewCollection(true); break;
         case LumeWidgetMenu::AddStartMenu:
             if (!next.showStartMenu) { next.showStartMenu = true; Update(next); }
@@ -1914,6 +2039,42 @@ struct DockSession::Impl {
             next.reflectionTransparency = numeric - static_cast<int>(PageCommand::DockReflectionTransparencyFirst);
             const bool saved = Apply(next); return State(saved, saved);
         }
+        if (command >= PageCommand::DockHoverMagnificationFirst && command <= PageCommand::DockHoverMagnificationLast) {
+            next.hoverMagnification = 100 + numeric - static_cast<int>(PageCommand::DockHoverMagnificationFirst);
+            const bool saved = Apply(next); return State(saved, saved);
+        }
+        if (command >= PageCommand::DockHoverRangeFirst && command <= PageCommand::DockHoverRangeLast) {
+            next.hoverRange = 100 + numeric - static_cast<int>(PageCommand::DockHoverRangeFirst);
+            const bool saved = Apply(next); return State(saved, saved);
+        }
+        if (command >= PageCommand::DockRunningIndicatorSizeFirst && command <= PageCommand::DockRunningIndicatorSizeLast) {
+            next.runningIndicatorSize = 60 + numeric - static_cast<int>(PageCommand::DockRunningIndicatorSizeFirst);
+            const bool saved = Apply(next); return State(saved, saved);
+        }
+        if (command >= PageCommand::DockRunningIndicatorOffsetFirst && command <= PageCommand::DockRunningIndicatorOffsetLast) {
+            next.runningIndicatorOffset = numeric - static_cast<int>(PageCommand::DockRunningIndicatorOffsetFirst);
+            const bool saved = Apply(next); return State(saved, saved);
+        }
+        if (command >= PageCommand::DockLabelFontSizeFirst && command <= PageCommand::DockLabelFontSizeLast) {
+            next.labelFontSize = 10 + numeric - static_cast<int>(PageCommand::DockLabelFontSizeFirst);
+            const bool saved = Apply(next); return State(saved, saved);
+        }
+        if (command >= PageCommand::DockLabelTextColorFirst && command <= PageCommand::DockLabelTextColorLast) {
+            next.labelTextColor = numeric - static_cast<int>(PageCommand::DockLabelTextColorFirst);
+            const bool saved = Apply(next); return State(saved, saved);
+        }
+        if (command >= PageCommand::DockLabelBackgroundColorFirst && command <= PageCommand::DockLabelBackgroundColorLast) {
+            next.labelBackgroundColor = numeric - static_cast<int>(PageCommand::DockLabelBackgroundColorFirst);
+            const bool saved = Apply(next); return State(saved, saved);
+        }
+        if (command >= PageCommand::DockLabelBackgroundOpacityFirst && command <= PageCommand::DockLabelBackgroundOpacityLast) {
+            next.labelBackgroundOpacity = numeric - static_cast<int>(PageCommand::DockLabelBackgroundOpacityFirst);
+            const bool saved = Apply(next); return State(saved, saved);
+        }
+        if (command >= PageCommand::DockLabelCornerRadiusFirst && command <= PageCommand::DockLabelCornerRadiusLast) {
+            next.labelCornerRadius = numeric - static_cast<int>(PageCommand::DockLabelCornerRadiusFirst);
+            const bool saved = Apply(next); return State(saved, saved);
+        }
         const bool isNumeric = (numeric >= static_cast<int>(PageCommand::DockIconScaleFirst) &&
                                 numeric <= static_cast<int>(PageCommand::DockIconScaleLast)) ||
                                (numeric >= static_cast<int>(PageCommand::DockPositionFirst) &&
@@ -1942,6 +2103,8 @@ struct DockSession::Impl {
             case PageCommand::DockFrostedGlass: next.acrylic = false; next.frosted = true; next.transparent = false; break;
             case PageCommand::DockAcrylic: next.acrylic = true; next.frosted = next.transparent = false; break;
             case PageCommand::DockNoMaterial: next.acrylic = false; next.transparent = true; break;
+            case PageCommand::DockIconThemeGlyph: next.iconTheme = dock::DefaultIconTheme; break;
+            case PageCommand::DockIconThemeClassic: next.iconTheme = dock::ClassicIconTheme; break;
             case PageCommand::DockReflectionOn: next.reflection = true; break;
             case PageCommand::DockReflectionOff: next.reflection = false; break;
             case PageCommand::DockAnimationOn: next.animation = true; break;
@@ -1956,6 +2119,20 @@ struct DockSession::Impl {
             case PageCommand::DockRunningPreviews: next.runningPreview = true; break;
             case PageCommand::DockShowRunningOn: next.showRunning = true; break;
             case PageCommand::DockShowRunningOff: next.showRunning = false; break;
+            case PageCommand::DockRunningIndicatorOn: next.showRunningIndicator = true; break;
+            case PageCommand::DockRunningIndicatorOff: next.showRunningIndicator = false; break;
+            case PageCommand::DockRunningIndicatorDot: next.runningIndicatorStyle = dock::RunningIndicatorStyle::Dot; break;
+            case PageCommand::DockRunningIndicatorPill: next.runningIndicatorStyle = dock::RunningIndicatorStyle::Pill; break;
+            case PageCommand::DockRunningIndicatorGlow: next.runningIndicatorStyle = dock::RunningIndicatorStyle::Glow; break;
+            case PageCommand::DockLabelsOn: next.showLabels = true; break;
+            case PageCommand::DockLabelsOff: next.showLabels = false; break;
+            case PageCommand::DockDoubleClickLaunchOn: next.doubleClickLaunch = true; break;
+            case PageCommand::DockDoubleClickLaunchOff: next.doubleClickLaunch = false; break;
+            case PageCommand::DockFullContextMenuOn: next.fullContextMenu = true; break;
+            case PageCommand::DockFullContextMenuOff: next.fullContextMenu = false; break;
+            case PageCommand::DockPerformanceQuality: next.performanceMode = dock::PerformanceMode::Quality; break;
+            case PageCommand::DockPerformanceBalanced: next.performanceMode = dock::PerformanceMode::Balanced; break;
+            case PageCommand::DockPerformancePowerSaving: next.performanceMode = dock::PerformanceMode::PowerSaving; break;
             case PageCommand::DockSystemTrayOn:
                 if constexpr (dock::SystemTrayAvailable) next.controlCenter = true;
                 else return State(false, false);
@@ -1976,6 +2153,13 @@ struct DockSession::Impl {
             case PageCommand::DockEdgeRight: next.edge = dock::Edge::Right; break;
             case PageCommand::DockLaunchpadEnable: next.launchpadEnabled = true; break;
             case PageCommand::DockLaunchpadDisable: next.launchpadEnabled = false; break;
+            case PageCommand::DockLaunchpadReflowOn: next.launchpadReflowAnimation = true; break;
+            case PageCommand::DockLaunchpadReflowOff: next.launchpadReflowAnimation = false; break;
+            case PageCommand::DockLaunchpadAutoClassifyOn:
+                next.launchpadAutoClassify = true;
+                dock::AutoClassify(next, dock_sources::DesktopPaths(), pathKey);
+                break;
+            case PageCommand::DockLaunchpadAutoClassifyOff: next.launchpadAutoClassify = false; break;
             case PageCommand::DockStartMenuOn: next.showStartMenu = true; break;
             case PageCommand::DockStartMenuOff: next.showStartMenu = false; break;
             case PageCommand::DockReset: ResetLook(next); break;

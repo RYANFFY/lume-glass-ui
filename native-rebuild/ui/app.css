@@ -1551,3 +1551,124 @@ input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus
     --card-columns: 2;
   }
 }
+
+/* Dock settings search and colour controls. The result list is an overlay so
+   opening it never shifts the controls underneath the pointer. */
+.dock-settings-search {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  margin: 0 0 16px;
+}
+.dock-settings-search__field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--beauty-panel, #ffffff) 92%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .08);
+  backdrop-filter: blur(18px);
+}
+.dock-settings-search__field svg {
+  flex: none;
+  opacity: .58;
+}
+.dock-settings-search__field input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  appearance: none;
+}
+.dock-settings-search__field input::-webkit-search-cancel-button {
+  display: none;
+}
+.dock-settings-search__field button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  cursor: pointer;
+}
+.dock-settings-search__results {
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto;
+  max-height: min(360px, 52vh);
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 14px;
+  background: var(--beauty-panel, #ffffff);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .2);
+}
+.dock-settings-search__result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.dock-settings-search__result:hover,
+.dock-settings-search__result:focus-visible {
+  background: color-mix(in srgb, var(--beauty-accent, #0a84ff) 13%, transparent);
+  outline: none;
+}
+.dock-settings-search__result small {
+  flex: none;
+  opacity: .52;
+  font-size: 11px;
+}
+.dock-settings-search__empty {
+  margin: 0;
+  padding: 12px;
+  opacity: .62;
+  text-align: center;
+}
+.dock-color-control {
+  width: 44px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.dock-color-control::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.dock-color-control::-webkit-color-swatch {
+  border: 0;
+  border-radius: 5px;
+}
+@keyframes dock-setting-highlight {
+  0%, 100% { outline-color: transparent; }
+  18%, 72% { outline-color: var(--beauty-accent, #0a84ff); }
+}
+.dock-setting-highlight {
+  border-radius: 10px;
+  outline: 2px solid transparent;
+  outline-offset: 5px;
+  animation: dock-setting-highlight 1.8s ease both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-setting-highlight { animation: none; outline-color: var(--beauty-accent, #0a84ff); }
+}

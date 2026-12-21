@@ -27,7 +27,9 @@ constexpr int kSubmenuRowHeight = 32;
 constexpr int kPadding = 8;
 constexpr UINT kSubmenuCloseTimer = 2;
 constexpr UINT kParentHoverTimer = 3;
+constexpr UINT kMenuFadeTimer = 4;
 constexpr UINT kSubmenuCloseDelayMs = 3000;
+constexpr ULONGLONG kMenuFadeInMs = 130, kMenuFadeOutMs = 75;
 constexpr int kSubmenuOverlap = 10;
 constexpr int kSubmenuKeepAlivePadding = 48;
 
@@ -305,6 +307,22 @@ struct MenuState
 	OrganizerMenuOptions organizer;
 	bool childOpen = false;
 	bool parentHoverArmed = false;
+	bool fade = false, fadeClosing = false, fadeOutDone = false;
+	ULONGLONG fadeStarted = 0;
+	BYTE fadeAlpha = 255;
+	HDC layerDc = nullptr;
+	HBITMAP layerBitmap = nullptr;
+	HGDIOBJ layerOld = nullptr;
+	SIZE layerSize{};
+	~MenuState()
+	{
+		if (layerDc)
+		{
+			if (layerOld) SelectObject(layerDc, layerOld);
+			DeleteDC(layerDc);
+		}
+		if (layerBitmap) DeleteObject(layerBitmap);
+	}
 };
 
 int Scale(const MenuState* state, int value)
@@ -597,12 +615,12 @@ void DrawIcon(Gdiplus::Graphics& graphics, MenuIcon icon, float x, float y, bool
     }
     lume::platform::windows::icon_art::Draw(graphics, art, x, y, 18.0f, ink);
 }
-void DrawMenu(MenuState* state, HDC hdc)
+std::unique_ptr<Gdiplus::Bitmap> RenderMenu(MenuState* state)
 {
 	RECT client;
 	GetClientRect(state->window, &client);
-	Gdiplus::Bitmap buffer(client.right, client.bottom, PixelFormat32bppPARGB);
-	Gdiplus::Graphics graphics(&buffer);
+	auto buffer = std::make_unique<Gdiplus::Bitmap>(client.right, client.bottom, PixelFormat32bppPARGB);
+	Gdiplus::Graphics graphics(buffer.get());
 	graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 	graphics.ScaleTransform(static_cast<Gdiplus::REAL>(state->scale),
 		static_cast<Gdiplus::REAL>(state->scale));
@@ -613,10 +631,13 @@ void DrawMenu(MenuState* state, HDC hdc)
 			static_cast<BYTE>((rgb >> 8) & 255), static_cast<BYTE>(rgb & 255));
 	};
 	Gdiplus::SolidBrush background(color(theme.panel));
-	graphics.FillRectangle(&background, Gdiplus::RectF(0.0f, 0.0f,
-		static_cast<Gdiplus::REAL>(client.right / state->scale),
-		static_cast<Gdiplus::REAL>(client.bottom / state->scale)));
-
+	const float menuWidth = static_cast<Gdiplus::REAL>(client.right / state->scale);
+	const float menuHeight = static_cast<Gdiplus::REAL>(client.bottom / state->scale);
+	Gdiplus::GraphicsPath surface;
+	AddRoundedRect(surface, Gdiplus::RectF(0.0f, 0.0f, menuWidth, menuHeight), 16.0f);
+	graphics.FillPath(&background, &surface);
+	Gdiplus::Pen surfaceLine(color(theme.divider, theme.dark ? 72 : 54), 1.0f);
+	graphics.DrawPath(&surfaceLine, &surface);
 	lume::platform::windows::direct_write::Style textStyle;
 	textStyle.size = state->compact ? 13.0f : 14.0f;
 	textStyle.flags |= DT_END_ELLIPSIS;
@@ -643,7 +664,7 @@ void DrawMenu(MenuState* state, HDC hdc)
 		if (index == state->hover)
 		{
 			Gdiplus::GraphicsPath path;
-			AddRoundedRect(path, rect, 5.0f);
+			AddRoundedRect(path, rect, 8.0f);
 			graphics.FillPath(&hoverBrush, &path);
 		}
 
@@ -674,12 +695,76 @@ void DrawMenu(MenuState* state, HDC hdc)
 		}
 	}
 
+	return buffer;
+}
+
+void DrawMenu(MenuState* state, HDC hdc)
+{
+	auto buffer = RenderMenu(state);
+	RECT client{};
+	GetClientRect(state->window, &client);
 	Gdiplus::Graphics target(hdc);
 	target.SetPageUnit(Gdiplus::UnitPixel);
 	target.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
 	target.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-	target.DrawImage(&buffer, Gdiplus::Rect(0, 0, client.right, client.bottom),
+	target.DrawImage(buffer.get(), Gdiplus::Rect(0, 0, client.right, client.bottom),
 		0, 0, client.right, client.bottom, Gdiplus::UnitPixel);
+}
+
+bool UpdateLayeredMenu(MenuState* state, bool redraw)
+{
+	if (!state->window) return false;
+	RECT client{};
+	GetClientRect(state->window, &client);
+	const int width = client.right, height = client.bottom;
+	if (width <= 0 || height <= 0) return false;
+	if (!state->layerDc || state->layerSize.cx != width || state->layerSize.cy != height)
+	{
+		if (state->layerDc)
+		{
+			if (state->layerOld) SelectObject(state->layerDc, state->layerOld);
+			DeleteDC(state->layerDc);
+			state->layerDc = nullptr;
+		}
+		if (state->layerBitmap) { DeleteObject(state->layerBitmap); state->layerBitmap = nullptr; }
+		BITMAPINFO info{};
+		info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+		info.bmiHeader.biWidth = width;
+		info.bmiHeader.biHeight = -height;
+		info.bmiHeader.biPlanes = 1;
+		info.bmiHeader.biBitCount = 32;
+		info.bmiHeader.biCompression = BI_RGB;
+		void* pixels = nullptr;
+		state->layerBitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+		if (!state->layerBitmap || !pixels) return false;
+		state->layerDc = CreateCompatibleDC(nullptr);
+		if (!state->layerDc) return false;
+		state->layerOld = SelectObject(state->layerDc, state->layerBitmap);
+		state->layerSize = {width, height};
+		redraw = true;
+	}
+	if (redraw)
+	{
+		auto buffer = RenderMenu(state);
+		Gdiplus::Rect rect(0, 0, width, height);
+		Gdiplus::BitmapData pixels{};
+		if (buffer->LockBits(&rect, Gdiplus::ImageLockModeRead, PixelFormat32bppPARGB, &pixels) != Gdiplus::Ok)
+			return false;
+		DIBSECTION selected{};
+		if (!GetObject(state->layerBitmap, sizeof(selected), &selected) || !selected.dsBm.bmBits)
+		{
+			buffer->UnlockBits(&pixels);
+			return false;
+		}
+		for (int y = 0; y < height; ++y)
+			std::memcpy(static_cast<BYTE*>(selected.dsBm.bmBits) + static_cast<std::size_t>(y) * width * 4,
+				static_cast<const BYTE*>(pixels.Scan0) + static_cast<std::size_t>(y) * pixels.Stride, width * 4);
+		buffer->UnlockBits(&pixels);
+	}
+	POINT source{0, 0};
+	BLENDFUNCTION blend{AC_SRC_OVER, 0, state->fadeAlpha, AC_SRC_ALPHA};
+	return UpdateLayeredWindow(state->window, nullptr, nullptr, &state->layerSize,
+		state->layerDc, &source, 0, &blend, ULW_ALPHA) != FALSE;
 }
 
 UINT GetMenuWindowDpi(HWND window)
@@ -751,8 +836,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 	case WM_PAINT:
 	{
 		PAINTSTRUCT paint;
-		HDC hdc = BeginPaint(window, &paint);
-		DrawMenu(state, hdc);
+		BeginPaint(window, &paint);
+		UpdateLayeredMenu(state, true);
 		EndPaint(window, &paint);
 		return 0;
 	}
@@ -814,6 +899,20 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 		InvalidateRect(window, nullptr, FALSE);
 		return 0;
 	case WM_TIMER:
+		if (wParam == kMenuFadeTimer)
+		{
+			const ULONGLONG elapsed = GetTickCount64() - state->fadeStarted;
+			const ULONGLONG duration = state->fadeClosing ? kMenuFadeOutMs : kMenuFadeInMs;
+			const double progress = duration ? min(1.0, static_cast<double>(elapsed) / duration) : 1.0;
+			state->fadeAlpha = static_cast<BYTE>(std::lround(255.0 * (state->fadeClosing ? 1.0 - progress : progress)));
+			UpdateLayeredMenu(state, false);
+			if (progress >= 1.0)
+			{
+				KillTimer(window, kMenuFadeTimer);
+				if (state->fadeClosing) state->fadeOutDone = true;
+			}
+			return 0;
+		}
 		if (wParam == kParentHoverTimer)
 		{
 			KillTimer(window, kParentHoverTimer);
@@ -946,11 +1045,13 @@ bool RegisterWindowClass()
 	if (registered) return true;
 	WNDCLASSEX windowClass{};
 	windowClass.cbSize = sizeof(windowClass);
-	windowClass.style = CS_DROPSHADOW;
+	windowClass.style = 0;
 	windowClass.lpfnWndProc = WindowProc;
 	windowClass.hInstance = GetModuleHandle(nullptr);
 	windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
-	windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+	// DrawMenu paints the complete surface. A white class brush caused a visible
+	// square flash before the rounded, themed frame reached the screen.
+	windowClass.hbrBackground = nullptr;
 	windowClass.lpszClassName = kWindowClass;
 	registered = RegisterClassEx(&windowClass) != 0 ||
 		GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
@@ -1046,12 +1147,28 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 		position.x = parentRect.left - state.width + Scale(&state, kSubmenuOverlap);
 	}
 	position.x = min(position.x, monitorInfo.rcWork.right - state.width);
-	position.y = min(position.y, monitorInfo.rcWork.bottom - state.height);
+	// Context menus opened from a bottom Dock must flip above the pointer with
+	// their full body on-screen, like a native menu, instead of touching the
+	// work-area edge and losing their last rows.
+	if (position.y + state.height > monitorInfo.rcWork.bottom &&
+		position.y - monitorInfo.rcWork.top >= state.height)
+		// Let the menu overlap the pressed icon by a few DIPs and otherwise sit
+		// directly against it, like a native context menu.
+		position.y -= state.height - Scale(&state, 8);
+	else
+		position.y = min(position.y, monitorInfo.rcWork.bottom - state.height);
 	position.x = max(position.x, monitorInfo.rcWork.left);
 	position.y = max(position.y, monitorInfo.rcWork.top);
 
+	BOOL animations = TRUE;
+	SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+	const bool fadeMenu = kind == MenuKind::Root && !state.keepOwnerFocus && animations;
+	state.fade = fadeMenu;
+	state.fadeAlpha = fadeMenu ? 0 : 255;
+	state.fadeStarted = GetTickCount64();
 	state.window = CreateWindowEx(
-		WS_EX_TOOLWINDOW | WS_EX_TOPMOST | (state.keepOwnerFocus ? WS_EX_NOACTIVATE : 0),
+		WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED |
+			(state.keepOwnerFocus ? WS_EX_NOACTIVATE : 0),
 		kWindowClass,
 		L"",
 		WS_POPUP,
@@ -1068,15 +1185,13 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
     lume::platform::windows::window_layer::Register(state.window,
         scope == LumeWidgetMenu::Scope::Application ? Kind::ExplicitTool : Kind::Popup, owner);
 
-	const DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
-	DwmSetWindowAttribute(state.window, DWMWA_WINDOW_CORNER_PREFERENCE,
-		&corner, sizeof(corner));
-	const int backdrop = 3;
-	DwmSetWindowAttribute(state.window, static_cast<DWMWINDOWATTRIBUTE>(38),
-		&backdrop, sizeof(backdrop));
-	SetWindowRgn(state.window, CreateRoundRectRgn(0, 0,
-		state.width + 1, state.height + 1, Scale(&state, 10), Scale(&state, 10)), TRUE);
-	ShowWindow(state.window, state.keepOwnerFocus ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
+	if (!UpdateLayeredMenu(&state, true)) { DestroyWindow(state.window); return 0; }
+	if(state.keepOwnerFocus)ShowWindow(state.window,SW_SHOWNOACTIVATE);
+	else if(fadeMenu) {
+		ShowWindow(state.window,SW_SHOWNORMAL);
+		SetTimer(state.window,kMenuFadeTimer,8,nullptr);
+	}
+	else ShowWindow(state.window,SW_SHOWNORMAL);
 	if (!state.keepOwnerFocus) SetForegroundWindow(state.window);
 	SetCapture(state.window);
 
@@ -1085,7 +1200,7 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
     // A popup created with a child EDIT is owned by its top-level ancestor.
     // Destroying that EDIT therefore does not necessarily destroy the popup.
     // Stop after the dispatched callback if the original owner has gone away.
-    while (!state.done && IsWindow(state.owner) && IsWindow(state.window))
+    while ((!state.done || (state.fade && !state.fadeOutDone)) && IsWindow(state.owner) && IsWindow(state.window))
 	{
         const int got=GetMessage(&message,nullptr,0,0);
         if(got<=0){quit=got==0;break;}
@@ -1093,6 +1208,11 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 			message.hwnd = state.window;
 		TranslateMessage(&message);
 		DispatchMessage(&message);
+		if(state.done && state.fade && !state.fadeClosing && IsWindow(state.window)) {
+			state.fadeClosing=true;
+			state.fadeStarted=GetTickCount64();
+			SetTimer(state.window,kMenuFadeTimer,8,nullptr);
+		}
 	}
 	if (GetCapture() == state.window)
 		ReleaseCapture();
@@ -1276,13 +1396,15 @@ UINT LumeWidgetMenu::ShowNotes(HWND owner, POINT position, bool frosted, bool lo
 
 namespace {
 UINT DockPopup(HWND owner, POINT position, bool frosted, bool none, bool startPinned,
-               bool canPin, bool canRemove, bool canCloseWindow, bool acrylicAvailable, bool acrylic)
+               bool canOpen, bool canPin, bool canRemove, bool canCloseWindow, bool canEmptyRecycle,
+               bool acrylicAvailable, bool acrylic)
 {
     using M = LumeWidgetMenu;
-    std::vector<MenuItem> items {
-        { L"新建收纳", 40, MenuKind::Root, MenuIcon::Create },
-        { L"材质设置", 0, MenuKind::Material, MenuIcon::Material },
-    };
+    std::vector<MenuItem> items;
+    if (canOpen) items.push_back({L"打开", 25, MenuKind::Root, MenuIcon::None});
+    if (canEmptyRecycle) items.push_back({L"清空回收站", 26, MenuKind::Root, MenuIcon::Close});
+    items.push_back({ L"新建收纳", 40, MenuKind::Root, MenuIcon::Create });
+    items.push_back({ L"材质设置", 0, MenuKind::Material, MenuIcon::Material });
     if (canPin) items.push_back({L"固定到 Dock", 20, MenuKind::Root, MenuIcon::Pin});
     if (!startPinned) items.push_back({L"添加开始菜单", M::AddStartMenu, MenuKind::Root, MenuIcon::Create});
     items.push_back({L"", 0, MenuKind::Root, MenuIcon::None, true});
@@ -1296,7 +1418,7 @@ UINT DockPopup(HWND owner, POINT position, bool frosted, bool none, bool startPi
 
 UINT LumeWidgetMenu::ShowDock(HWND owner, POINT position, bool frosted, bool none, bool startPinned, bool acrylicAvailable, bool acrylic)
 {
-    return DockPopup(owner, position, frosted, none, startPinned, false, false, false, acrylicAvailable, acrylic);
+    return DockPopup(owner, position, frosted, none, startPinned, false, false, false, false, false, acrylicAvailable, acrylic);
 }
 
 UINT LumeWidgetMenu::ShowIsland(HWND owner, POINT position, bool frosted, bool none, bool editCountdown, bool acrylicAvailable, bool acrylic)
@@ -1313,10 +1435,10 @@ UINT LumeWidgetMenu::ShowIsland(HWND owner, POINT position, bool frosted, bool n
 
 UINT LumeWidgetMenu::ShowDockItem(HWND owner, POINT position, bool pinned, bool removable,
                                   bool inCollection, bool dockActions, bool frosted, bool none, bool runningItem, bool startPinned, bool acrylicAvailable, bool acrylic,
-                                  bool canReveal)
+                                  bool canReveal, bool emptyRecycleBin)
 {
     if (dockActions)
-        return DockPopup(owner, position, frosted, none, startPinned, !pinned, pinned, runningItem, acrylicAvailable, acrylic);
+        return DockPopup(owner, position, frosted, none, startPinned, true, !pinned, pinned, runningItem, emptyRecycleBin, acrylicAvailable, acrylic);
     std::vector<MenuItem> items;
     if (!pinned)
         items.push_back({ L"固定到 Dock", 20, MenuKind::Root, MenuIcon::Pin });

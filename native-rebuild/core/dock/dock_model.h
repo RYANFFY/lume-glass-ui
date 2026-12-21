@@ -26,12 +26,30 @@ inline constexpr int MinBottomOffset = 0, MaxBottomOffset = 160, DefaultBottomOf
 inline constexpr int MinIconSpacing = 4, MaxIconSpacing = 24, DefaultIconSpacing = 10;
 inline constexpr int MinLaunchpadScale=60,MaxLaunchpadScale=140,DefaultLaunchpadScale=100;
 inline constexpr int MinLaunchpadIconScale=50,MaxLaunchpadIconScale=120,DefaultLaunchpadIconScale=100;
+inline constexpr int MinHoverMagnification=100,MaxHoverMagnification=150,DefaultHoverMagnification=150;
+inline constexpr int MinHoverRange=100,MaxHoverRange=280,DefaultHoverRange=280;
+inline constexpr const char* DefaultIconTheme="glyph";
+inline constexpr const char* ClassicIconTheme="lume";
+inline constexpr int MinRunningIndicatorSize=60,MaxRunningIndicatorSize=160,DefaultRunningIndicatorSize=100;
+inline constexpr int MinRunningIndicatorOffset=0,MaxRunningIndicatorOffset=12,DefaultRunningIndicatorOffset=0;
+inline constexpr int MinLabelFontSize=10,MaxLabelFontSize=18,DefaultLabelFontSize=12;
+inline constexpr int MaxLabelColor=0xFFFFFF,DefaultLabelTextColor=0xFFFFFF,DefaultLabelBackgroundColor=0x1C1C1E;
+inline constexpr int MinLabelBackgroundOpacity=0,MaxLabelBackgroundOpacity=100,DefaultLabelBackgroundOpacity=72;
+inline constexpr int MinLabelCornerRadius=0,MaxLabelCornerRadius=16,DefaultLabelCornerRadius=8;
 inline constexpr unsigned DefaultSummonShortcutCode=2093; // Win+Insert
 inline constexpr int PositionCenter=0,PositionLeft=1,PositionRight=2;
 enum class Edge { Bottom, Top, Left, Right };
 enum class SummonMode { Shortcut, Edge };
+enum class RunningIndicatorStyle { Dot, Pill, Glow };
+enum class PerformanceMode { Quality, Balanced, PowerSaving };
 constexpr const char* SummonModeName(SummonMode mode) {
     return mode == SummonMode::Edge ? "edge" : "shortcut";
+}
+constexpr const char* RunningIndicatorStyleName(RunningIndicatorStyle style) {
+    return style == RunningIndicatorStyle::Pill ? "pill" : style == RunningIndicatorStyle::Glow ? "glow" : "dot";
+}
+constexpr const char* PerformanceModeName(PerformanceMode mode) {
+    return mode == PerformanceMode::Balanced ? "balanced" : mode == PerformanceMode::PowerSaving ? "power-saving" : "quality";
 }
 constexpr bool Vertical(Edge edge) { return edge == Edge::Left || edge == Edge::Right; }
 constexpr bool ValidEdge(Edge edge) { return edge >= Edge::Bottom && edge <= Edge::Right; }
@@ -68,8 +86,21 @@ struct Preferences {
     bool showNotificationArea = true;
     bool showRunning = true;   // separate running-app section; pinned running state is retained
     bool runningPreview = false;
+    bool showRunningIndicator = true;
+    RunningIndicatorStyle runningIndicatorStyle = RunningIndicatorStyle::Dot;
+    int runningIndicatorSize = DefaultRunningIndicatorSize;
+    int runningIndicatorOffset = DefaultRunningIndicatorOffset;
+    bool showLabels = true;
+    int labelFontSize = DefaultLabelFontSize;
+    int labelTextColor = DefaultLabelTextColor;
+    int labelBackgroundColor = DefaultLabelBackgroundColor;
+    int labelBackgroundOpacity = DefaultLabelBackgroundOpacity;
+    int labelCornerRadius = DefaultLabelCornerRadius;
     bool animation = false, animateRestore = true, animateLaunch = true, animateClose = true;
     int animationDuration = DefaultAnimationDurationMs;
+    bool doubleClickLaunch = false;
+    bool fullContextMenu = false;
+    PerformanceMode performanceMode = PerformanceMode::Quality;
     bool showStartMenu = true;
     bool launchpadEnabled = true;
     Edge edge = Edge::Bottom;
@@ -79,6 +110,9 @@ struct Preferences {
     SummonMode summonMode = SummonMode::Shortcut;
     unsigned summonShortcutCode = DefaultSummonShortcutCode;
     int iconScale = DefaultIconScale;
+    int hoverMagnification = DefaultHoverMagnification; // peak icon scale in percent
+    int hoverRange = DefaultHoverRange;                 // reach in percent of one icon slot
+    std::string iconTheme = DefaultIconTheme;
     int position = DefaultPosition;  // horizontal percentage of available desktop space
     int positionMode = PositionCenter; // center, left or right
     int positionOffset = DefaultPositionOffset; // percentage of the half-width toward center
@@ -87,12 +121,15 @@ struct Preferences {
     int launchpadScale=DefaultLaunchpadScale;
     int launchpadIconScale=DefaultLaunchpadIconScale;
     bool launchpadMaximized = false;      // the launchpad fills the work area above the Dock
+    bool launchpadReflowAnimation = true; // other tiles ease aside while dragging
+    bool launchpadAutoClassify = true;    // sort unseen launchpad items into the user's existing collections
     bool lumeVisible = true;              // whether the Lume manager icon is shown
     int lumePosition = 0;                 // insertion slot among pinned items (0 = first)
     std::vector<std::string> pinned;  // Dock order around the optional Lume item.
     std::vector<std::string> added;   // Launchpad items besides the desktop.
     std::vector<std::string> order;   // Launchpad arrangement; unlisted items follow by name.
     std::vector<std::string> removed; // Desktop paths the user removed from the launchpad.
+    std::vector<std::string> autoClassified; // paths already considered; manual removals are never re-added
     std::vector<Collection> collections;  // launchpad folders; their paths are hidden from the flat grid
     std::vector<std::string> dockCollections;  // collection ids, immediately after the launchpad
 };
@@ -121,6 +158,9 @@ std::vector<Entry> LaunchpadItems(const std::vector<std::string>& desktop, const
                                   const std::vector<std::string>& removed = {});
 // Current contents of one collection, in stored order.
 std::vector<Entry> CollectionItems(const Collection&, const TextKey& pathKey);
+// Add only launchpad items that have never been classified before. Existing
+// manually curated collections are reused by title and never overwritten.
+bool AutoClassify(Preferences&, const std::vector<std::string>& desktop, const TextKey& pathKey);
 // The arrangement after moving items[from] to index `to` (paths, at most MaxOrder).
 std::vector<std::string> Moved(const std::vector<Entry>& items, std::size_t from, std::size_t to);
 // Every whitespace-separated term must occur in the name (NFKC lowercase keys).

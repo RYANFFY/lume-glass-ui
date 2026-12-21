@@ -70,6 +70,7 @@ public:
     void SetFrosted(bool);
     void SetMaterial(bool frosted, bool transparent, bool acrylic = false);
     bool SetAppearance(int panelScale,int iconScale);
+    void SetReflowAnimation(bool enabled);
     // Maximized, the launchpad fills the monitor's work area above the Dock
     // with square corners; otherwise it is the centred panel.
     bool SetMaximized(bool);

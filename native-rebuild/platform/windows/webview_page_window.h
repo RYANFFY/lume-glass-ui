@@ -26,6 +26,7 @@ public:
     // validates the page origin, bounds the envelope, and defers delivery.
     void ConfigureApplicationCommands(ApplicationCommandHandler handler);
     void ConfigureVisibility(VisibilityHandler handler);
+    void SetStartHidden(bool hidden);
     void ConfigureThreadWake(UINT message, std::function<void()> handler);
     // UI thread; callable before Run. Resizes around the current top-left.
     bool SetInterfaceScale(int percent);
@@ -37,6 +38,8 @@ public:
     int Run(HINSTANCE instance, CommandHandler handler, bool verification = false,
         const std::wstring& verificationReadyScript = {},unsigned verificationRasterDpi = 0);
     void RequestClose();
+    void RequestHide();
+    void Minimize();
     void SetGameCovered(bool covered);
     void Post(const std::wstring& message);
     void Present();
@@ -55,6 +58,7 @@ private:
     VisibilityHandler visibilityHandler_;
     UINT wakeMessage_ = 0;
     int interfaceScale_ = 75;
+    bool startHidden_ = false;
     std::function<void()> wakeHandler_;
     static LRESULT CALLBACK WindowProc(HWND, UINT, WPARAM, LPARAM);
 };

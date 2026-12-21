@@ -33,7 +33,7 @@ public:
     static UINT ShowDockItem(HWND owner, POINT position, bool pinned, bool removable,
                              bool inCollection = false, bool dockActions = false, bool frosted = false, bool none = false,
                               bool runningItem = false, bool startPinned = true, bool acrylicAvailable = false, bool acrylic = false,
-                              bool canReveal = true);
+                              bool canReveal = true, bool emptyRecycleBin = false);
     // Launchpad add button: a single "add files" entry plus "new collection",
     // followed by a small file/folder choice for the add entry.
     static UINT ShowLaunchpadAdd(HWND owner, POINT position);

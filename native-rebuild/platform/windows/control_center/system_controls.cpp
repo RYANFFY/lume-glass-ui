@@ -24,6 +24,8 @@
 #include <chrono>
 #include <cmath>
 #include <map>
+#include <memory>
+#include <iterator>
 #include <mutex>
 #include <set>
 
@@ -247,12 +249,45 @@ std::optional<int> DdcRead(const std::wstring& device) {
     });
     return percent >= 0 ? std::optional<int>(percent) : std::nullopt;
 }
+struct DdcWriter {
+    std::wstring device;
+    PHYSICAL_MONITOR physical{};
+    DWORD minimum=0,maximum=0;
+};
+thread_local std::vector<DdcWriter> ddcWriters;
+void DestroyDdcWriters(){
+    for(auto& writer:ddcWriters)DestroyPhysicalMonitors(1,&writer.physical);
+    ddcWriters.clear();
+}
+bool InitializeDdcWriter(const std::wstring& device,DdcWriter& writer){
+    const auto monitor=MonitorFor(device);
+    DWORD count=0;
+    if(!monitor||!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor,&count)||!count||count>8)return false;
+    std::vector<PHYSICAL_MONITOR> physical(count);
+    if(!GetPhysicalMonitorsFromHMONITOR(monitor,count,physical.data()))return false;
+    DWORD minimum=0,current=0,maximum=0;
+    if(!GetMonitorBrightness(physical[0].hPhysicalMonitor,&minimum,&current,&maximum)||maximum<=minimum){
+        DestroyPhysicalMonitors(count,physical.data());return false;
+    }
+    if(count>1)DestroyPhysicalMonitors(count-1,physical.data()+1);
+    writer.device=device;writer.physical=physical[0];writer.minimum=minimum;writer.maximum=maximum;
+    return true;
+}
 bool DdcWrite(const std::wstring& device, int percent) {
-    return WithPhysical(device, [&](HANDLE handle) {
-        DWORD minimum = 0, current = 0, maximum = 0;
-        if (!GetMonitorBrightness(handle, &minimum, &current, &maximum) || maximum <= minimum) return false;
-        return SetMonitorBrightness(handle, minimum + static_cast<DWORD>(std::lround((maximum - minimum) * percent / 100.0))) != FALSE;
-    });
+    for(int attempt=0;attempt<2;++attempt){
+        auto found=std::find_if(ddcWriters.begin(),ddcWriters.end(),[&](const auto& writer){return writer.device==device;});
+        if(found==ddcWriters.end()){
+            DdcWriter writer;
+            if(!InitializeDdcWriter(device,writer))return false;
+            ddcWriters.push_back(std::move(writer));
+            found=std::prev(ddcWriters.end());
+        }
+        const DWORD level=found->minimum+static_cast<DWORD>(std::lround((found->maximum-found->minimum)*percent/100.0));
+        if(SetMonitorBrightness(found->physical.hPhysicalMonitor,level)!=FALSE)return true;
+        DestroyPhysicalMonitors(1,&found->physical);
+        ddcWriters.erase(found);
+    }
+    return false;
 }
 // WMI: laptop and tablet panels.
 com_ptr<IWbemServices> Wmi() {
@@ -287,37 +322,73 @@ std::optional<int> WmiRead() {
     VariantClear(&value);
     return out;
 }
-bool WmiWrite(int percent) {
-    const auto services = Wmi();
-    if (!services) return false;
-    com_ptr<IEnumWbemClassObject> rows;
-    BSTR language = SysAllocString(L"WQL"), query = SysAllocString(L"SELECT * FROM WmiMonitorBrightnessMethods WHERE Active=TRUE");
-    const HRESULT hr = services->ExecQuery(language, query, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, nullptr, rows.put());
-    SysFreeString(language);
-    SysFreeString(query);
-    if (FAILED(hr) || !rows) return false;
-    com_ptr<IWbemClassObject> row, type, signature, input;
-    ULONG returned = 0;
-    if (FAILED(rows->Next(2000, 1, row.put(), &returned)) || !returned) return false;
-    VARIANT path;
-    VariantInit(&path);
-    if (FAILED(row->Get(L"__PATH", 0, &path, nullptr, nullptr)) || path.vt != VT_BSTR) return false;
-    BSTR className = SysAllocString(L"WmiMonitorBrightnessMethods"), method = SysAllocString(L"WmiSetBrightness");
-    bool ok = SUCCEEDED(services->GetObject(className, 0, nullptr, type.put(), nullptr)) &&
-              SUCCEEDED(type->GetMethod(method, 0, signature.put(), nullptr)) && SUCCEEDED(signature->SpawnInstance(0, input.put()));
-    if (ok) {
+// A slider drag emits many values in a row. Opening WMI, rediscovering the
+// monitor path and resolving the method on every value made those writes tens
+// of milliseconds apart. Keep the worker-thread WMI session and method
+// signature warm; each drag sample then pays only for one ExecMethod call.
+struct WmiBrightnessWriter {
+    com_ptr<IWbemServices> services;
+    com_ptr<IWbemClassObject> signature;
+    BSTR path = nullptr, method = nullptr;
+    bool ready = false;
+    ~WmiBrightnessWriter() {
+        if (path) SysFreeString(path);
+        if (method) SysFreeString(method);
+    }
+    bool Initialize() {
+        ready = false;
+        services = Wmi();
+        if (!services) return false;
+        com_ptr<IEnumWbemClassObject> rows;
+        BSTR language = SysAllocString(L"WQL"), query = SysAllocString(L"SELECT * FROM WmiMonitorBrightnessMethods WHERE Active=TRUE");
+        const HRESULT hr = services->ExecQuery(language, query, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, nullptr, rows.put());
+        SysFreeString(language);
+        SysFreeString(query);
+        com_ptr<IWbemClassObject> row, type;
+        ULONG returned = 0;
+        VARIANT rawPath;
+        VariantInit(&rawPath);
+        if (FAILED(hr) || !rows || FAILED(rows->Next(2000, 1, row.put(), &returned)) || !returned ||
+            FAILED(row->Get(L"__PATH", 0, &rawPath, nullptr, nullptr)) || rawPath.vt != VT_BSTR) {
+            VariantClear(&rawPath);
+            return false;
+        }
+        if (path) SysFreeString(path);
+        path = SysAllocString(rawPath.bstrVal);
+        VariantClear(&rawPath);
+        BSTR className = SysAllocString(L"WmiMonitorBrightnessMethods");
+        if (method) SysFreeString(method);
+        method = SysAllocString(L"WmiSetBrightness");
+        const bool ok = path && method &&
+            SUCCEEDED(services->GetObject(className, 0, nullptr, type.put(), nullptr)) &&
+            SUCCEEDED(type->GetMethod(method, 0, signature.put(), nullptr));
+        SysFreeString(className);
+        ready = ok && signature;
+        return ready;
+    }
+    bool Write(int percent) {
+        if (!ready && !Initialize()) return false;
+        com_ptr<IWbemClassObject> input;
         VARIANT timeout, level;
         VariantInit(&timeout);
         VariantInit(&level);
-        timeout.vt = VT_I4;timeout.lVal = 0;
-        level.vt = VT_UI1;level.bVal = static_cast<BYTE>(std::clamp(percent, 0, 100));
-        ok = SUCCEEDED(input->Put(L"Timeout", 0, &timeout, 0)) && SUCCEEDED(input->Put(L"Brightness", 0, &level, 0)) &&
-             SUCCEEDED(services->ExecMethod(path.bstrVal, method, 0, nullptr, input.get(), nullptr, nullptr));
+        timeout.vt = VT_I4; timeout.lVal = 0;
+        level.vt = VT_UI1; level.bVal = static_cast<BYTE>(std::clamp(percent, 0, 100));
+        const bool ok = SUCCEEDED(signature->SpawnInstance(0, input.put())) &&
+            SUCCEEDED(input->Put(L"Timeout", 0, &timeout, 0)) &&
+            SUCCEEDED(input->Put(L"Brightness", 0, &level, 0)) &&
+            SUCCEEDED(services->ExecMethod(path, method, 0, nullptr, input.get(), nullptr, nullptr));
+        if (!ok) ready = false;
+        return ok;
     }
-    SysFreeString(className);
-    SysFreeString(method);
-    VariantClear(&path);
-    return ok;
+};
+thread_local std::unique_ptr<WmiBrightnessWriter> brightnessWriter;
+bool WmiWrite(int percent) {
+    if (!brightnessWriter) brightnessWriter = std::make_unique<WmiBrightnessWriter>();
+    if (brightnessWriter->Write(percent)) return true;
+    // A monitor hot-plug can replace the WMI object path: reconnect once.
+    brightnessWriter = std::make_unique<WmiBrightnessWriter>();
+    return brightnessWriter->Write(percent);
 }
 // How each adjustable display is driven; refreshed with readBrightness.
 struct Adjustable { std::wstring device, name; bool wmi = false; int level = 0; };
@@ -531,26 +602,44 @@ bool SetBrightness(const std::wstring& display, int percent) {
         }
     return false;
 }
+void ReleaseWorkerCache() { brightnessWriter.reset();DestroyDdcWriters(); }
 bool OpenTrayOverflow(POINT anchor, TrayPlacement placement) {
     const auto started=GetTickCount64();
     const auto finish=[started](bool ok,const char* stage){diag::Log("control-center-tray",std::string(stage)+(ok?" success":" failed")+" elapsed-ms="+std::to_string(GetTickCount64()-started));return ok;};
     const HWND tray=FindWindowW(L"Shell_TrayWnd",nullptr);
     if(!tray)return finish(false,"taskbar-missing");
+    const auto invokeChevron=[&]() -> bool {
+        if(const HWND chevron=Win10Chevron())
+            return SendMessageTimeoutW(chevron,BM_CLICK,0,0,SMTO_ABORTIFHUNG,500,nullptr)!=0;
+        bool invoked=false;
+        const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+        if(SUCCEEDED(apartment)||apartment==RPC_E_CHANGED_MODE){
+            const auto invoke=Win11Chevron(tray);
+            invoked=invoke&&SUCCEEDED(invoke->Invoke());
+            if(SUCCEEDED(apartment))CoUninitialize();
+        }
+        return invoked;
+    };
     HWND overflow=VisibleOverflow();
     bool invoked=false;
-    if(!overflow){
-        if(const HWND chevron=Win10Chevron())
-            invoked=SendMessageTimeoutW(chevron,BM_CLICK,0,0,SMTO_ABORTIFHUNG,500,nullptr)!=0;
-        else {
-            const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-            if(SUCCEEDED(apartment)||apartment==RPC_E_CHANGED_MODE){
-                {
-                    const auto invoke=Win11Chevron(tray);
-                    invoked=invoke&&SUCCEEDED(invoke->Invoke());
-                }
-                if(SUCCEEDED(apartment))CoUninitialize();
-            }
+    if(overflow){
+        // Native behavior: the tray button toggles the overflow. Lume used to
+        // only position an already-open flyout, so a second click never closed it.
+        invoked=invokeChevron();
+        if(invoked){
+            const auto deadline=GetTickCount64()+650;
+            while(VisibleTrayWindow(overflow)&&GetTickCount64()<deadline)Sleep(10);
         }
+        if(VisibleTrayWindow(overflow)){
+            SendMessageTimeoutW(overflow,WM_KEYDOWN,VK_ESCAPE,0,SMTO_ABORTIFHUNG,120,nullptr);
+            SendMessageTimeoutW(overflow,WM_KEYUP,VK_ESCAPE,0,SMTO_ABORTIFHUNG,120,nullptr);
+            const auto deadline=GetTickCount64()+250;
+            while(VisibleTrayWindow(overflow)&&GetTickCount64()<deadline)Sleep(10);
+        }
+        const bool closed=!VisibleTrayWindow(overflow);
+        return finish(closed,closed?"overflow-closed":"overflow-close-failed");
+    }else{
+        invoked=invokeChevron();
         // Explorer may have finished opening during Invoke; do not sleep first.
         if(invoked){
             const auto deadline=GetTickCount64()+1200;

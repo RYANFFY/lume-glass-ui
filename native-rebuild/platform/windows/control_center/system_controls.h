@@ -43,6 +43,8 @@ bool SetVolume(int percent);
 bool SetMute(bool muted);
 bool SetOutput(const std::wstring& id);
 bool SetBrightness(const std::wstring& display, int percent);
+// Must run on the control-center worker thread before its COM apartment closes.
+void ReleaseWorkerCache();
 enum class TrayPlacement { Above, Below, Left, Right };
 // Opens the native notification overflow next to an anchor in screen pixels.
 bool OpenTrayOverflow(POINT anchor, TrayPlacement placement = TrayPlacement::Below);

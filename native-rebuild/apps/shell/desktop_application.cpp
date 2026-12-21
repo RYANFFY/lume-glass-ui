@@ -504,7 +504,7 @@ struct DesktopApplication::State {
                 value.managerWindow=[this]{return window.Handle();};
                 if(!value.nowPlaying)value.nowPlaying=[this]{return NowPlayingCover();};return value;}(),
             Notifier(ManagerPage::Dock),
-            [this]{Open(ManagerPage::Home);},[this]{Open(ManagerPage::Dock);},[this]{return visible;}),
+            [this]{ToggleManager();},[this]{Open(ManagerPage::Dock);},[this]{return visible;}),
         systemMedia(),
         dynamicIsland(instance, IslandOptions()),
         desktopIcons(instance,this->options.desktopIconsPreferencesPath,
@@ -687,15 +687,21 @@ struct DesktopApplication::State {
         dock.SetMaterialSelectionHandler(selectMaterial);
         dynamicIsland.SetMaterialSelectionHandler(selectMaterial);
         radial.SetMaterialSelectionHandler(selectMaterial);
-        window.ConfigureVisibility([this](bool visible){
-            dynamicIsland.SetToolsVisible(visible&&ready&&!exiting);
-            if(!visible)materialPermission.Cancel();
-            if(!visible)dynamicIsland.ReleasePreview();
-            if(!visible) {
+        window.ConfigureVisibility([this](bool shown){
+            visible=shown;
+            dynamicIsland.SetToolsVisible(shown&&ready&&!exiting);
+            if(!shown)materialPermission.Cancel();
+            if(!shown)dynamicIsland.ReleasePreview();
+            if(!shown) {
                 radial.CancelCapture();
                 if(BuiltInMusicEnabled())HideBuiltInMusic();
+                calendar.ForEach([](CalendarSession& session){session.CancelEditor();});
+                ui::WallpaperPageCommand releasePreview;releasePreview.action=ui::WallpaperAction::EndPreview;
+                wallpaper.HandlePage(releasePreview);
+                account.HandleWallpaper({ui::WallpaperAction::EndStats});
+                dock.Refresh();
             }
-            if(visible && ready && !exiting) {PostCurrentState();updateNotifications.RetryPresentation();}
+            if(shown && ready && !exiting) {PostCurrentState();updateNotifications.RetryPresentation();dock.Refresh();}
         });
         ConfigureServiceLifecycle();
     }
@@ -1326,10 +1332,15 @@ struct DesktopApplication::State {
         if(exiting||(!options.radialVisible&&page==ManagerPage::Radial)||(!options.minimizeVisible&&page==ManagerPage::MinimizeAnimation))return;
         if(page==ManagerPage::Music&&!BuiltInMusicEnabled())return;
         navigation=page;
-        if(visible){window.Present();Navigate();}
+        if(window.Handle()){visible=true;window.Present();Navigate();}
         else {opening=true;Wake();}
     }
-    void CloseManager(){materialPermission.Cancel();radial.CancelCapture();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});window.RequestClose();}
+    void CloseManager(){materialPermission.Cancel();radial.CancelCapture();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});window.RequestHide();}
+    void ToggleManager(){
+        const HWND handle=window.Handle();
+        if(visible&&handle&&IsWindowVisible(handle)&&!IsIconic(handle))window.Minimize();
+        else Open(ManagerPage::Home);
+    }
     void Exit(){
         if(exiting)return;
         exiting=true;materialPermission.Cancel();updateNotifications.Shutdown();applicationSettings.SetUpdateObserver({});reminders.Shutdown();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});
@@ -1441,10 +1452,12 @@ struct DesktopApplication::State {
             options.initialLoginCallback.clear();Open(ManagerPage::Account);
         }
         int result=0;
-        bool showManager=!options.startHidden||opening;
+        bool showManager=true;
+        bool showOnStart=!options.startHidden||opening;
+        window.SetStartHidden(!showOnStart);
         do {
             if(showManager) {
-                opening=false;visible=true;ready=false;dock.Refresh();
+                opening=false;visible=showOnStart;ready=false;dock.Refresh();
                 window.SetInterfaceScale(applicationSettings.Preferences().interfaceScale);
                 result=window.Run(instance,[this](ui::PageCommand command){Dispatch(command);return std::wstring{};},options.verification,options.readyScript);
                 if(BuiltInMusicEnabled()) {
@@ -1473,6 +1486,8 @@ struct DesktopApplication::State {
                 TranslateMessage(&message);lume::platform::windows::ui_stall::Run(message);
             }
             showManager=opening;
+            showOnStart=true;
+            window.SetStartHidden(false);
         }while(!exiting&&opening);
         window_layer::balancedPolicy={};
         todos->SetChanged({});

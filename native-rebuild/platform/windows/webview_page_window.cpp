@@ -193,6 +193,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     HWND hwnd = nullptr;
     HMODULE loader = nullptr;
     bool closing = false, ready = false, fullscreen = false, verification = false, ending = false;
+    bool hidden = false, showWhenReady = true, exitRequested = false;
     int result = 0;
     RECT windowed{};
     RECT windowedWorkArea{};
@@ -229,11 +230,25 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     bool suspendInFlight = false, gameCovered = false;
     void UpdateVisibility(bool minimized) {
         if (closing) return;
-        const bool show=!gameCovered && !minimized;
+        const bool show=!gameCovered && !minimized && !hidden;
         if (controller) controller->put_IsVisible(show);
         const auto actions=show ? lifecycle.OnVisible() : lifecycle.OnHidden();
         ApplyLifecycleActions(actions);
         if(show && actions.empty() && ready) Post(L"{\"version\":1,\"type\":\"visibility\",\"visible\":true}");
+    }
+    void HideManager() {
+        if (closing || !hwnd || hidden) return;
+        hidden = true;
+        showWhenReady = false;
+        ShowWindow(hwnd, SW_HIDE);
+        UpdateVisibility(IsIconic(hwnd) != FALSE);
+    }
+    void ShowManager() {
+        if (closing || !hwnd) return;
+        hidden = false;
+        showWhenReady = true;
+        ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+        UpdateVisibility(IsIconic(hwnd) != FALSE);
     }
     EventRegistrationToken messageToken{}, navigationToken{}, popupToken{}, completedToken{};
     bool messageRegistered = false, navigationRegistered = false, popupRegistered = false, completedRegistered = false;
@@ -496,8 +511,8 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         // prepared. Keep the native loading surface offscreen until then.
         if(command==C::Ready&&!closing&&hwnd) {
             Startup("page-ready");
-            ShowWindow(hwnd,SW_SHOWNORMAL);UpdateWindow(hwnd);
-            if (gameCovered) UpdateVisibility(IsIconic(hwnd)!=FALSE);
+            if(!hidden&&showWhenReady){ShowWindow(hwnd,SW_SHOWNORMAL);UpdateWindow(hwnd);}
+            if ((gameCovered||hidden) && !showWhenReady) UpdateVisibility(IsIconic(hwnd)!=FALSE);
         }
         if(command==C::Ready && verification && !closing && view && !verificationReadyScript.empty()) {
             const auto script=std::move(verificationReadyScript);
@@ -832,7 +847,10 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
         buffer.Present(state->fullscreen?0.f:static_cast<float>(34*zoom*dpi));
         EndPaint(hwnd, &paint); return 0;
     }
-    case WM_CLOSE: DestroyWindow(hwnd); return 0;
+    case WM_CLOSE:
+        if (state->verification || state->exitRequested) DestroyWindow(hwnd);
+        else state->HideManager();
+        return 0;
     case WM_DESTROY: state->Close(); if(!state->ending)PostQuitMessage(state->result); return 0;
     case WM_NCDESTROY: state->hwnd = nullptr; SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0); break;
     }
@@ -844,6 +862,7 @@ int WebViewPageWindow::Run(HINSTANCE instance,CommandHandler handler,bool verifi
     const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(initialized)) return 1;
     state_ = std::make_shared<State>(); state_->handler = std::move(handler); state_->verification = verification;
+    state_->hidden = startHidden_; state_->showWhenReady = !startHidden_;
     state_->wallpaperHandler=wallpaperHandler_;
     state_->wallpaperDropHandler=wallpaperDropHandler_;
     state_->musicDropHandler=musicDropHandler_;
@@ -944,6 +963,7 @@ void WebViewPageWindow::ConfigureApplicationCommands(ApplicationCommandHandler h
 void WebViewPageWindow::ConfigureVisibility(VisibilityHandler handler) {
     visibilityHandler_=std::move(handler);
 }
+void WebViewPageWindow::SetStartHidden(bool hidden) { startHidden_=hidden; }
 bool WebViewPageWindow::SetInterfaceScale(int percent) {
     if (percent<50 || percent>75) return false;
     if (state_ && state_->hwnd && !state_->SetScale(percent)) return false;
@@ -955,12 +975,22 @@ void WebViewPageWindow::SetGameCovered(bool covered) {
     state_->gameCovered=covered;
     state_->UpdateVisibility(IsIconic(state_->hwnd)!=FALSE);
 }
-void WebViewPageWindow::RequestClose() { if (state_ && state_->hwnd) PostMessageW(state_->hwnd, WM_CLOSE, 0, 0); }
+void WebViewPageWindow::RequestClose() {
+    if (!state_ || !state_->hwnd) return;
+    state_->exitRequested = true;
+    PostMessageW(state_->hwnd, WM_CLOSE, 0, 0);
+}
+void WebViewPageWindow::RequestHide() { if (state_ && state_->hwnd) PostMessageW(state_->hwnd, WM_CLOSE, 0, 0); }
+void WebViewPageWindow::Minimize() {
+    if (state_ && state_->hwnd && !state_->closing) ShowWindow(state_->hwnd, SW_MINIMIZE);
+}
 HWND WebViewPageWindow::Handle() const { return state_?state_->hwnd:nullptr; }
 void WebViewPageWindow::Post(const std::wstring& message) { if (state_) state_->Post(message); }
 void WebViewPageWindow::Present() {
-    if (!state_ || !state_->hwnd || (!state_->ready&&state_->error.empty())) return;
-    ShowWindow(state_->hwnd, IsIconic(state_->hwnd) ? SW_RESTORE : SW_SHOW);
+    if (!state_ || !state_->hwnd) return;
+    state_->showWhenReady=true;
+    if (!state_->ready&&state_->error.empty()) { state_->hidden=false; return; }
+    state_->ShowManager();
     SetForegroundWindow(state_->hwnd);
     desktop_level::ManagerSelected();
     state_->Post(L"{\"version\":1,\"type\":\"visibility\",\"visible\":true}");

@@ -47,6 +47,7 @@ constexpr ULONGLONG EdgeDwellMs = 550;
 // Open: the panel unfolds from its centre while rising and fading in; close
 // reverses it. Text, icons and panels share the same retained-frame scale.
 constexpr float OpenOmega = 18, OpenZeta = .8f, CloseOmega = 30, CloseZeta = .9f, OpenDrop = 12;
+constexpr float DragSlideOmega = 38, DragSlideZeta = .9f;
 
 template<class Action>
 class ScopeExit {
@@ -270,7 +271,7 @@ struct LaunchpadWindow::Impl {
     WNDPROC searchProcedure = nullptr;
     HFONT font = nullptr;
     unsigned dpi = 96, searchDpi = 0;
-    bool visible = false, closing = false, frosted = false, transparent = false, acrylic = false, modal = false, composing = false, reducedMotion = false;
+    bool visible = false, closing = false, frosted = false, transparent = false, acrylic = false, modal = false, composing = false, reducedMotion = false, reflowAnimation = true;
     bool searchPainting = false, searchPaintPending = false, searchShown = false, preparingSearch = false;
     bool searchTimerPending = false;
     // The live EDIT is shown and focused as the opening starts but draws
@@ -281,6 +282,8 @@ struct LaunchpadWindow::Impl {
     bool collectionView = false, collectionClosing = false, collectionMoving = false, renaming = false, renameTile = false;
     int mainPage = 0, renamePage = 0;
     std::string mainQuery, renameQuery;
+    std::vector<dock::Entry> collectionMainEntries;
+    int collectionMainPage = 0;
     std::string collectionId, dropCollectionId, renameId;
     std::wstring collectionTitle;
     OrganizerDropTarget dropTarget;
@@ -480,6 +483,7 @@ struct LaunchpadWindow::Impl {
     bool refreshPending = false;
     POINT pressPoint{};
     float dragX = 0, dragY = 0, grabX = 0, grabY = 0;
+    double lastDragReflowPaint = 0;
     struct DragDiagnostics {
         std::uint64_t sequence = 0;
         bool active = false, finishPending = false, ghostPresented = false, cpuAvailable = false;
@@ -509,6 +513,7 @@ struct LaunchpadWindow::Impl {
     WidgetBitmap animationBitmap;
     LayeredSurface animationSurface;
     std::shared_ptr<const WidgetBitmap> animationSource, searchFrame;
+    std::shared_ptr<const WidgetBitmap> mainSearchFrame;
     std::unique_ptr<Dib> searchBlack, searchWhite;
     int searchWidth = 0, searchHeight = 0;
     LayeredSurface surface;
@@ -666,7 +671,11 @@ struct LaunchpadWindow::Impl {
         const auto panel = CollectionPanel();
         return std::min(panel.width / target.width, panel.height / target.height);
     }
-    float CollectionAlpha() const { return collectionView ? std::clamp(collectionExpand.value, 0.f, 1.f) : 1.f; }
+    float CollectionAlpha() const {
+        if (!collectionView) return 1.f;
+        const float value=std::clamp(collectionExpand.value,0.f,1.f);
+        return value*value*(3.f-2.f*value);
+    }
     // During a drag the dragged item is shown at its drop position.
     std::vector<dock::Entry> Preview() const {
         const double traceStarted = dragDiagnostics.active || dragDiagnostics.finishPending ? ui_stall::Now() : 0;
@@ -765,8 +774,9 @@ struct LaunchpadWindow::Impl {
             if (traceStarted) RecordDragSample(DragSample::GhostMove, ui_stall::Now() - traceStarted);
         });
         if (!ghost || dragged < 0) return;
-        POINT origin{static_cast<LONG>(std::lround((dragX - grabX) * dpi / 96)) - 6,
-                     static_cast<LONG>(std::lround((dragY - grabY) * dpi / 96)) - 6};
+        const LONG padding=static_cast<LONG>(std::lround(6.0 * dpi / 96.0));
+        POINT origin{static_cast<LONG>(std::lround((dragX - grabX) * dpi / 96)) - padding,
+                     static_cast<LONG>(std::lround((dragY - grabY) * dpi / 96)) - padding};
         ClientToScreen(window, &origin);
         if (!ghostPlaced) {
             if (!ghostSurface.Present(ghost, ghostBitmap, &origin)) return;
@@ -855,14 +865,31 @@ struct LaunchpadWindow::Impl {
         const bool opening = !id.empty() && !collectionView;
         if (opening) {
             mainPage = page; mainQuery = query;
+            collectionMainEntries = shown;
+            collectionMainPage = mainPage;
             FreezeSearch();
             Paint(); // Include the exact input text in the collection backdrop.
-            collectionSharp = std::make_shared<const WidgetBitmap>(bitmap);
-            // Snapshot the main grid before switching content. The expanded
-            // collection is drawn over this genuinely blurred frame.
-            auto blurred = Blur(bitmap, std::max(1, MulDiv(20, static_cast<int>(dpi), 96)));
-            collectionBackground = blurred.pixels.empty()
-                ? nullptr : std::make_shared<const WidgetBitmap>(std::move(blurred));
+            WidgetBitmap backdrop = bitmap;
+            const auto mainBackdropLayout = LayoutFor(width, height, false, iconScale, Full());
+            const float pixelScale = static_cast<float>(dpi) / 96.f;
+            const int fieldLeft = std::clamp(static_cast<int>(std::floor(mainBackdropLayout.search.x * pixelScale)), 0, static_cast<int>(backdrop.width));
+            const int fieldTop = std::clamp(static_cast<int>(std::floor(mainBackdropLayout.search.y * pixelScale)), 0, static_cast<int>(backdrop.height));
+            const int fieldRight = std::clamp(static_cast<int>(std::ceil((mainBackdropLayout.search.x + mainBackdropLayout.search.width) * pixelScale)),
+                                              fieldLeft, static_cast<int>(backdrop.width));
+            const int fieldBottom = std::clamp(static_cast<int>(std::ceil((mainBackdropLayout.search.y + mainBackdropLayout.search.height) * pixelScale)),
+                                               fieldTop, static_cast<int>(backdrop.height));
+            for (int y = fieldTop; y < fieldBottom; ++y)
+                std::fill_n(backdrop.pixels.data() + static_cast<std::size_t>(y) * backdrop.width + fieldLeft,
+                            fieldRight - fieldLeft, 0u);
+            collectionSharp = std::make_shared<const WidgetBitmap>(std::move(backdrop));
+            // Keep the main search raster prepared while the collection owns
+            // the native EDIT. Restoring it at close avoids synchronously
+            // recreating text/caret alpha on the final transition frame.
+            mainSearchFrame = searchFrame;
+            // Keep the live glass shared by both views. The old blurred bitmap
+            // was a second visual material, so closing a collection hard-swapped
+            // from that frozen blur back to live glass.
+            collectionBackground.reset();
             collectionExpand = {0, 0};
             collectionFrom = {width / 2, height / 2, 1, 1};
             const auto mainLayout = LayoutFor(width, height, false,iconScale);
@@ -915,6 +942,7 @@ struct LaunchpadWindow::Impl {
         collectionId.clear(); collectionTitle.clear();
         collectionExpand = {}; collectionFrom = {};
         collectionBackground.reset(); collectionSharp.reset();
+        collectionMainEntries.clear(); collectionMainPage = 0;
         query = mainQuery; page = mainPage;
         Refresh();
         if (search) {
@@ -922,8 +950,9 @@ struct LaunchpadWindow::Impl {
             SetWindowTextW(search, OrganizerWide(query).c_str());
             preparingSearch = false;
             PositionSearch();
-            PresentSearch();
+            if (mainSearchFrame) searchFrame = mainSearchFrame;
         }
+        mainSearchFrame.reset();
     }
     // The tile label is where a desktop-style inline rename belongs. Reuse the
     // native EDIT and move it over that label instead of the top search field.
@@ -1302,6 +1331,7 @@ struct LaunchpadWindow::Impl {
         animationCanvas.reset();
         animationBitmap = {};
         animationSource.reset(); searchFrame.reset();
+        mainSearchFrame.reset();
         dropTarget.Detach();
         DestroyGhost();
         if (window) { auto old = window; window = nullptr; DestroyWindow(old); }
@@ -1318,10 +1348,15 @@ struct LaunchpadWindow::Impl {
     }
     // Item targets in final-layout DIPs for the current page.
     bool StepItems(float dt) {
+        // The dragged icon always lives in its own layered window. When reflow
+        // animation is disabled, the rest of the grid stays completely still;
+        // when enabled, only the other tiles spring to their preview slots.
+        if (dragged >= 0 && !reflowAnimation) return false;
         const auto layout = CurrentLayout();
         const auto items = PageEntries();
         bool moving = false;
         for (std::size_t i = 0; i < items.size(); ++i) {
+            if (IsDragged(items[i])) continue;
             auto& m = motion[items[i].path];
             const auto cell = Cell(layout, static_cast<int>(i));
             if (!m.placed) {
@@ -1331,8 +1366,10 @@ struct LaunchpadWindow::Impl {
                 m.placed = true;
             }
             const bool hovered = hoverKind == HitKind::Item && hover == static_cast<int>(i) && dragged < 0;
-            moving |= m.x.Step(cell.x, dt, SlideOmega, SlideZeta, .05f, reducedMotion);
-            moving |= m.y.Step(cell.y, dt, SlideOmega, SlideZeta, .05f, reducedMotion);
+            const float slideOmega=dragged>=0&&reflowAnimation?DragSlideOmega:SlideOmega;
+            const float slideZeta=dragged>=0&&reflowAnimation?DragSlideZeta:SlideZeta;
+            moving |= m.x.Step(cell.x, dt, slideOmega, slideZeta, .05f, reducedMotion);
+            moving |= m.y.Step(cell.y, dt, slideOmega, slideZeta, .05f, reducedMotion);
             moving |= m.scale.Step(IsDragged(items[i]) ? 1.12f : hovered ? 1.06f : 1.f, dt, MagnifyOmega, MagnifyZeta, .0005f,
                                    reducedMotion);
         }
@@ -1410,18 +1447,22 @@ struct LaunchpadWindow::Impl {
         const float s = CollectionScale(), alpha = CollectionAlpha();
         const auto R = [this](const WidgetRect& r) { return MapCollectionRect(r); };
         const auto layout = CurrentLayout();
+        const bool returningMain = !compact && collectionView && collectionClosing;
+        const auto mainLayout = returningMain ? LayoutFor(width, height, false, iconScale, Full()) : Layout{};
         if(acrylic){
             const POINT origin{final.left,final.top};
             PaintAcrylic(*canvas,window,glass_scope::Dock,{0,0,width,height},Radius(),&origin);
         }
         if (collectionView && !compact) {
             if (collectionSharp) canvas->ImageFrame(collectionSharp, {0, 0, width, height}, 1 - alpha);
-            if (collectionBackground) canvas->ImageFrame(collectionBackground, {0, 0, width, height}, alpha);
-            else canvas->Rounded({0, 0, width, height}, Radius(), 0x07111f, .72f);
-            canvas->Rounded({0, 0, width, height}, Radius(), 0x000000, .34f * alpha);
+            // Both views stay on the same live glass. Only a light scrim marks
+            // the collection layer; there is no frozen frosted material to swap
+            // away from when returning to the main launchpad.
+            canvas->Rounded({0, 0, width, height}, Radius(), 0x07111f, .20f * alpha);
         }
         canvas->Rounded({0, 0, width * s, height * s}, Radius() * s, 0xffffff, 1.f / 255);
-        const auto field = R(layout.search);
+        const auto field = returningMain ? mainLayout.search : R(layout.search);
+        const float searchAlpha = returningMain ? 1.f : alpha;
         if (collectionView) {
             const auto back = R(layout.back);
             const float cx = back.x + back.width / 2, cy = back.y + back.height / 2;
@@ -1438,9 +1479,11 @@ struct LaunchpadWindow::Impl {
         if (!collectionView || !compact) {
             // Search field and add button sit on frosted glass panels (as the calendar's
             // round buttons do); only their glyphs are drawn here.
-            const float gx = field.x + 22 * s, gy = field.y + field.height / 2 - 1 * s;
-            canvas->AnnularSector(gx, gy, 5.2f * s, 6.6f * s, 0, 360, 0xffffff, .8f * alpha);
-            canvas->Line(gx + 4.6f * s, gy + 4.6f * s, gx + 8.6f * s, gy + 8.6f * s, 0xffffff, .8f * alpha, 1.5f * s);
+            const float fieldScale = returningMain ? 1.f : s;
+            const float gx = field.x + 22 * fieldScale, gy = field.y + field.height / 2 - 1 * fieldScale;
+            canvas->AnnularSector(gx, gy, 5.2f * fieldScale, 6.6f * fieldScale, 0, 360, 0xffffff, .8f * searchAlpha);
+            canvas->Line(gx + 4.6f * fieldScale, gy + 4.6f * fieldScale, gx + 8.6f * fieldScale, gy + 8.6f * fieldScale,
+                         0xffffff, .8f * searchAlpha, 1.5f * fieldScale);
             if (!collectionView) {
                 const auto add = R(layout.add);
                 const float cx = add.x + add.width / 2, cy = add.y + add.height / 2, arm = 7.5f * s;
@@ -1468,9 +1511,12 @@ struct LaunchpadWindow::Impl {
             }
             if (!searchShown || SearchInPanel() || (renaming && renameTile)) {
                 // Where PositionSearch puts the EDIT, so its raster lands 1:1.
-                const WidgetRect text = compact ? WidgetRect{field.x, field.y + 2 * s, field.width, field.height - 4 * s}
-                                                : WidgetRect{field.x + 40 * s, field.y + 8 * s, field.width - 56 * s, field.height - 16 * s};
-                if (searchFrame && typed.empty() && !renaming) canvas->ImageFrame(searchFrame, text, alpha);
+                const float textScale = returningMain ? 1.f : s;
+                const WidgetRect text = compact ? WidgetRect{field.x, field.y + 2 * textScale, field.width, field.height - 4 * textScale}
+                                                : WidgetRect{field.x + 40 * textScale, field.y + 8 * textScale,
+                                                             field.width - 56 * textScale, field.height - 16 * textScale};
+                const auto& searchBitmap = returningMain && mainSearchFrame ? mainSearchFrame : searchFrame;
+                if (searchBitmap && typed.empty() && !renaming) canvas->ImageFrame(searchBitmap, text, searchAlpha);
                 else if (renaming && !query.empty()) canvas->Text(OrganizerWide(query), text, 14 * s, 0xffffff, .95f);
                 else if (!typed.empty()) canvas->Text(typed, text, 14 * s, 0xffffff, .95f);
                 else canvas->Text(collectionView ? L"搜索当前收纳" : L"搜索桌面项目", text, 14 * s, 0xffffff, .55f * alpha);
@@ -1674,10 +1720,14 @@ struct LaunchpadWindow::Impl {
         if (dragged >= 0 && !glassContent) return true;
         if (dragged >= 0) { p.contactX = lastMaterial.contactX; p.contactY = lastMaterial.contactY; }
         else MaterialContact(window, frameWidth, frameHeight, dpi, p.contactX, p.contactY);
+        std::memset(flatPanels,0,sizeof(flatPanels));
+        flatPanelCount=0;
         const auto layout = CurrentLayout();
-        const auto& q = layout.search;
-        const auto& a = layout.add;
-        if (!closing && collectionView) {
+        const bool returningMain = !compact && collectionView && collectionClosing;
+        const auto panels = returningMain ? LayoutFor(width, height, false, iconScale, Full()) : layout;
+        const auto& q = panels.search;
+        const auto& a = panels.add;
+        if (!closing && collectionView && !returningMain) {
             flatPanelCount = 0;
             if (!compact) {
                 const auto field = MapCollectionRect(q);
@@ -1688,22 +1738,37 @@ struct LaunchpadWindow::Impl {
             flatPanels[0] = {q.x, q.y, q.width, q.height, q.height / 2};
             flatPanels[1] = {a.x, a.y, a.width, a.height, -1};
             if (!compact && MaximizeAvailable) {
-                const auto& m = layout.maximize;
+                const auto& m = panels.maximize;
                 flatPanels[flatPanelCount++] = {m.x, m.y, m.width, m.height, -1};
             }
             // A collection tile uses the same frosted panel material as the
             // search field and add button, instead of a plain canvas fill.
-            const auto entries = PageEntries();
-            for (std::size_t i = 0; i < entries.size() && flatPanelCount < 8; ++i) {
-                if (!entries[i].collection) continue;
-                const auto cell = Cell(layout, static_cast<int>(i));
-                const float base = IconSide(cell);
-                const float top = cell.y + (cell.height - base - LabelHeight - 6) / 2;
-                const float left = cell.x + (cell.width - base) / 2;
-                flatPanels[flatPanelCount++] = {left, top, base, base, base * .22f};
+            const auto appendCollections = [&](const std::vector<dock::Entry>& entries, std::size_t begin, std::size_t end) {
+                for (std::size_t i = begin; i < end && flatPanelCount < 8; ++i) {
+                    if (!entries[i].collection) continue;
+                    const auto cell = Cell(panels, static_cast<int>(i - begin));
+                    const float base = IconSide(cell);
+                    const float top = cell.y + (cell.height - base - LabelHeight - 6) / 2;
+                    const float left = cell.x + (cell.width - base) / 2;
+                    flatPanels[flatPanelCount++] = {left, top, base, base, base * .22f};
+                }
+            };
+            if (returningMain) {
+                const std::size_t perPage = static_cast<std::size_t>(std::max(1, panels.columns * panels.rows));
+                const std::size_t begin = std::min(collectionMainEntries.size(),
+                                                   static_cast<std::size_t>(std::max(0, collectionMainPage)) * perPage);
+                appendCollections(collectionMainEntries, begin, std::min(collectionMainEntries.size(), begin + perPage));
+            } else {
+                const auto entries = PageEntries();
+                appendCollections(entries, 0, entries.size());
             }
         }
-        p.panelCount = flatPanelCount;
+        // Keep the native material's panel array at its fixed capacity. The
+        // launchpad changes between one search panel and up to eight collection
+        // panels when a collection closes; changing the array length forced the
+        // glass worker to rebuild its per-panel state on the last transition
+        // frame, which showed up as a short material stall before it recovered.
+        p.panelCount = 8;
         for (unsigned i = 0; i < p.panelCount; ++i) {
             const auto& r = flatPanels[i];
             p.panels[i] = {offsetX + r.x * s, offsetY + r.y * s, r.width * s, r.height * s, r.radius < 0 ? r.radius : r.radius * s};
@@ -1777,6 +1842,16 @@ struct LaunchpadWindow::Impl {
         Turn(direction);
         if (page != before) UpdateDrop();
     }
+    void SnapReflow() {
+        const auto layout=CurrentLayout();
+        const auto items=PageEntries();
+        for(std::size_t i=0;i<items.size();++i){
+            if(IsDragged(items[i]))continue;
+            const auto cell=Cell(layout,static_cast<int>(i));
+            auto& itemMotion=this->motion[items[i].path];
+            itemMotion.x={cell.x,0};itemMotion.y={cell.y,0};itemMotion.scale={1,0};itemMotion.placed=true;
+        }
+    }
     void UpdateDrop() {
         const double traceStarted = dragDiagnostics.active ? ui_stall::Now() : 0;
         auto traceSample = ScopeExit([this, traceStarted] {
@@ -1803,14 +1878,15 @@ struct LaunchpadWindow::Impl {
                 if (dragDiagnostics.active) ++dragDiagnostics.dropChanges;
                 dropCollectionId = under;
                 Animate();
-                Paint();
+                dirty = true;
             }
             return;
         }
         if (!dropCollectionId.empty()) {
             if (dragDiagnostics.active) ++dragDiagnostics.dropChanges;
             dropCollectionId.clear();
-            Paint();
+            dirty = true;
+            Animate();
         }
         int best = 0;
         float bestDistance = 1e9f;
@@ -1823,7 +1899,10 @@ struct LaunchpadWindow::Impl {
         const int next = std::min(page * PageSize() + best, static_cast<int>(shown.size()) - 1);
         if (next != drop) {
             if (dragDiagnostics.active) ++dragDiagnostics.dropChanges;
-            drop = next; Animate();
+            drop = next;
+            if (!reflowAnimation) SnapReflow();
+            dirty = true;
+            Animate();
         }
     }
     void BeginDrag(float x, float y) {
@@ -1833,8 +1912,19 @@ struct LaunchpadWindow::Impl {
         const auto layout = CurrentLayout();
         const auto cell = Cell(layout, pressed % PageSize());
         auto& m = motion[shown[static_cast<std::size_t>(pressed)].path];
-        grabX = x - (m.placed ? m.x.value : cell.x);
-        grabY = y - (m.placed ? m.y.value : cell.y);
+        const float base=IconSide(cell);
+        const float animatedScale=m.placed?m.scale.value:1.f;
+        const float currentSize=base*animatedScale;
+        const float startX=m.placed?m.x.value:cell.x;
+        const float startY=m.placed?m.y.value:cell.y;
+        const float top=startY+(cell.height-base-LabelHeight-6)/2-(currentSize-base);
+        const float left=startX+(cell.width-currentSize)/2;
+        // Preserve the exact point the user pressed. The lifted icon grows to
+        // 112%, so scale the grab offset with it instead of anchoring to the
+        // cell's top-left (which made the cursor look stuck at the bottom-right).
+        const float lifted=base*1.12f;
+        grabX=std::clamp((x-left)/currentSize,0.f,1.f)*lifted;
+        grabY=std::clamp((y-top)/currentSize,0.f,1.f)*lifted;
         dragX = x;
         dragY = y;
         edgeDirection = 0;
@@ -1845,6 +1935,9 @@ struct LaunchpadWindow::Impl {
         dragDiagnostics.ghostPresented = ghostPresented && ghostPlaced;
         Animate();
         Paint();
+        // The panel is now a static backdrop for the gesture; no queued icon
+        // refresh may turn the pointer path back into a per-frame full repaint.
+        dirty = false;
     }
     bool DragOutOfCollection() {
         if (dragged < 0 || !ports.removeFromCollection) return false;
@@ -2009,6 +2102,7 @@ struct LaunchpadWindow::Impl {
         searchWhite.reset();
         searchWidth = searchHeight = 0;
         searchFrame.reset();
+        mainSearchFrame.reset();
         composing = false;
     }
     void PositionSearch() {
@@ -2290,8 +2384,11 @@ struct LaunchpadWindow::Impl {
             // opening has settled: a full re-render costs a frame or two and
             // showed as a stop in the middle of the glide.
             const bool opening = self->presenceMoving && !self->closing;
-            if (self->itemsMoving || self->collectionMoving || (self->dirty && !opening)) {
-                if (self->Paint()) self->dirty = false;
+            const double paintNow=AnimationSeconds();
+            const bool dragReflowPaint=self->dragged>=0&&self->reflowAnimation&&self->itemsMoving;
+            const bool allowPaint=!dragReflowPaint||paintNow-self->lastDragReflowPaint>=.012;
+            if (allowPaint&&(self->itemsMoving || self->collectionMoving || (self->dirty && !opening))) {
+                if (self->Paint()){self->dirty = false;if(dragReflowPaint)self->lastDragReflowPaint=paintNow;}
             }
             else if (self->dragged < 0) self->Compose();
             if (self->closing && !moving && self->presence.value < .02f) { self->Finish(); return 0; }
@@ -2388,8 +2485,11 @@ struct LaunchpadWindow::Impl {
                     if (!self->outside) self->UpdateDrop();
                     // Only a crossing changes the panel; the pointer's icon lives
                     // in its own window and the gap springs repaint themselves.
-                    if (wasOutside != self->outside) { self->dirty = true; self->Paint(); }
                     self->MoveGhost();
+                    if (wasOutside != self->outside) {
+                        self->dirty = true;
+                        self->Animate();
+                    }
                     return 0;
                 }
             }
@@ -2577,6 +2677,7 @@ void LaunchpadWindow::SetMaterial(bool frosted, bool transparent, bool acrylic) 
     if (impl_->visible) impl_->Paint();
 }
 bool LaunchpadWindow::SetAppearance(int panelScale,int iconScale){return impl_->SetAppearance(panelScale,iconScale);}
+void LaunchpadWindow::SetReflowAnimation(bool enabled){if(impl_)impl_->reflowAnimation=enabled;}
 bool LaunchpadWindow::SetMaximized(bool maximized) { return impl_->SetMaximized(maximized); }
 bool LaunchpadWindow::Maximized() const { return impl_->maximized; }
 bool LaunchpadWindow::Paint() { return impl_->Paint(); }

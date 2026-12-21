@@ -1,7 +1,9 @@
 #include "core/dock/dock_model.h"
 #include "vendor/nlohmann/json.hpp"
 #include <algorithm>
+#include <initializer_list>
 #include <map>
+#include <optional>
 #include <set>
 #include <stdexcept>
 
@@ -102,6 +104,60 @@ bool EndsWith(std::string_view text, std::string_view suffix) {
     }
     return true;
 }
+std::string AsciiLower(std::string text) {
+    for (char& c : text) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return text;
+}
+bool HasAny(const std::string& value, std::initializer_list<std::string_view> terms) {
+    return std::any_of(terms.begin(), terms.end(), [&](std::string_view term) {
+        return value.find(term) != std::string::npos;
+    });
+}
+struct AutoCategory {
+    const char* id;
+    const char* title;
+};
+std::optional<AutoCategory> CategoryFor(const std::string& path) {
+    const auto name = AsciiLower(EntryName(path));
+    if (EndsWith(name, ".doc") || EndsWith(name, ".docx") || EndsWith(name, ".docm") ||
+        EndsWith(name, ".xls") || EndsWith(name, ".xlsx") || EndsWith(name, ".xlsm") ||
+        EndsWith(name, ".ppt") || EndsWith(name, ".pptx") || EndsWith(name, ".pptm") ||
+        EndsWith(name, ".pdf") || EndsWith(name, ".txt") || EndsWith(name, ".md") ||
+        EndsWith(name, ".markdown") || EndsWith(name, ".rtf") || EndsWith(name, ".csv") ||
+        EndsWith(name, ".odt") || EndsWith(name, ".ods") || EndsWith(name, ".odp") ||
+        EndsWith(name, ".ofd") || EndsWith(name, ".epub"))
+        return AutoCategory{"auto_files", "文件"};
+    if (HasAny(name, {"apex legends", "partyanimals", "pico park", "bombanana", "pummel party",
+                      "rat game", "plain craft launcher", "wegame", "无畏契约", "极限竞速",
+                      "黎明杀机", "赛博朋克", "酒鬼女神", "守望先锋", "暴雪战网", "玩家动力",
+                      "wallpaper engine", "steam", "minecraft", "epic games", "xbox", "riot",
+                      "rockstar", "ea app", "ubisoft", "battle.net",
+                      "英雄联盟", "原神", "崩坏", "绝区零", "永劫无间", "peak"}))
+        return AutoCategory{"auto_games", "游戏"};
+    if (name == "qq" || name.rfind("qq ", 0) == 0 || HasAny(name, {"kook", "oopz", "微信",
+                      "wechat", "weixin", "企业微信", "telegram", "discord", "slack", "teams",
+                      "钉钉", "飞书"}))
+        return AutoCategory{"auto_chat", "聊天"};
+    if (HasAny(name, {"hicn", "proxysvpn", "vpn", "clash", "v2rayn", "nekoray",
+                      "雷神加速器", "uu加速器", "加速器"}))
+        return AutoCategory{"auto_vpn", "VPN"};
+    if (HasAny(name, {"qq音乐", "哔哩哔哩", "bilibili", "抖音", "红果免费短剧", "网易云音乐",
+                      "大肥鱼桌宠", "spotify", "youtube", "爱奇艺", "腾讯视频", "优酷",
+                      "酷狗音乐", "potplayer", "vlc", "音乐", "影视"}))
+        return AutoCategory{"auto_media", "娱乐"};
+    if (HasAny(name, {"mchose hub", "蚂蚁电竞 driver", "razer", "logi options", "lume"}))
+        return AutoCategory{"auto_drivers", "驱动"};
+    if (HasAny(name, {"chatgpt", "deepseek", "workbuddy", "antigravity", "通义", "豆包",
+                      "kimi", "claude", "gemini", "copilot", "cursor"}))
+        return AutoCategory{"auto_ai", "AI"};
+    if (HasAny(name, {"argus", "hibit uninstaller", "sakurafrp", "apple 设备", "opentaskbar",
+                      "nvidia", "todesk", "夸克网盘", "nexus", "uu远程", "wo mic", "剪映",
+                      "控制面板", "命令提示符", "powershell", "windows terminal", "终端",
+                      "计算器", "任务管理器", "设备管理器", "7-zip", "winrar", "everything",
+                      "powertoys", "snipaste", "驱动程序"}))
+        return AutoCategory{"auto_system", "系统工具"};
+    return std::nullopt;
+}
 std::vector<std::string> Terms(const std::string& query) {
     std::vector<std::string> terms;
     std::size_t start = 0;
@@ -174,6 +230,18 @@ bool Valid(const Preferences& value, const TextKey& pathKey) {
     for (const auto& id : value.dockCollections)
         if (!FindCollection(value, id) || !dockIds.insert(id).second) return false;
     return ValidScreen(value) && value.iconScale >= MinIconScale && value.iconScale <= MaxIconScale &&
+           value.hoverMagnification >= MinHoverMagnification && value.hoverMagnification <= MaxHoverMagnification &&
+           value.hoverRange >= MinHoverRange && value.hoverRange <= MaxHoverRange &&
+           (value.iconTheme == DefaultIconTheme || value.iconTheme == ClassicIconTheme) &&
+           value.runningIndicatorStyle >= RunningIndicatorStyle::Dot && value.runningIndicatorStyle <= RunningIndicatorStyle::Glow &&
+           value.runningIndicatorSize >= MinRunningIndicatorSize && value.runningIndicatorSize <= MaxRunningIndicatorSize &&
+           value.runningIndicatorOffset >= MinRunningIndicatorOffset && value.runningIndicatorOffset <= MaxRunningIndicatorOffset &&
+           value.labelFontSize >= MinLabelFontSize && value.labelFontSize <= MaxLabelFontSize &&
+           value.labelTextColor >= 0 && value.labelTextColor <= MaxLabelColor &&
+           value.labelBackgroundColor >= 0 && value.labelBackgroundColor <= MaxLabelColor &&
+           value.labelBackgroundOpacity >= MinLabelBackgroundOpacity && value.labelBackgroundOpacity <= MaxLabelBackgroundOpacity &&
+           value.labelCornerRadius >= MinLabelCornerRadius && value.labelCornerRadius <= MaxLabelCornerRadius &&
+           value.performanceMode >= PerformanceMode::Quality && value.performanceMode <= PerformanceMode::PowerSaving &&
            value.reflectionRatio >= 0 && value.reflectionRatio <= 100 &&
            value.reflectionTransparency >= 0 && value.reflectionTransparency <= 100 &&
            value.animationDuration>=50 && value.animationDuration<=2000 &&
@@ -186,6 +254,7 @@ bool Valid(const Preferences& value, const TextKey& pathKey) {
            ValidLumePosition(value.lumePosition, value.pinned.size()) &&
            ValidPaths(value.pinned, MaxPinned, pathKey) && ValidPaths(value.added, MaxAdded, pathKey) &&
            ValidPaths(value.removed, MaxOrder, pathKey) &&
+           ValidPaths(value.autoClassified, MaxOrder, pathKey) &&
            ValidOrder(value.order, value.collections, pathKey) && ValidCollections(value.collections, pathKey);
 }
 
@@ -199,12 +268,23 @@ bool Encode(const Preferences& value, std::string& output) {
                          {"transparent", value.transparent}, {"acrylic", value.acrylic}, {"reflection", value.reflection},
                          {"reflectionRatio", value.reflectionRatio}, {"reflectionTransparency", value.reflectionTransparency},
                          {"systemTray", value.systemTray}, {"controlCenter", value.controlCenter}, {"showRunning", value.showRunning}, {"runningPreview", value.runningPreview},
+                         {"showRunningIndicator", value.showRunningIndicator},
+                         {"runningIndicatorStyle", RunningIndicatorStyleName(value.runningIndicatorStyle)},
+                         {"runningIndicatorSize", value.runningIndicatorSize}, {"runningIndicatorOffset", value.runningIndicatorOffset},
+                         {"showLabels", value.showLabels}, {"labelFontSize", value.labelFontSize},
+                         {"labelTextColor", value.labelTextColor}, {"labelBackgroundColor", value.labelBackgroundColor},
+                         {"labelBackgroundOpacity", value.labelBackgroundOpacity}, {"labelCornerRadius", value.labelCornerRadius},
                          {"animation",value.animation},{"animateRestore",value.animateRestore},{"animateLaunch",value.animateLaunch},
                          {"animateClose",value.animateClose},{"animationDuration",value.animationDuration},
+                         {"doubleClickLaunch", value.doubleClickLaunch}, {"fullContextMenu", value.fullContextMenu},
+                         {"performanceMode", PerformanceModeName(value.performanceMode)},
                          {"screen", value.screen}, {"summonEnabled", value.summonEnabled}, {"summonShortcutCode", value.summonShortcutCode},
                          {"iconScale", value.iconScale},
+                         {"hoverMagnification", value.hoverMagnification}, {"hoverRange", value.hoverRange},
+                         {"iconTheme", value.iconTheme},
                          {"launchpadScale",value.launchpadScale},{"launchpadIconScale",value.launchpadIconScale},
-                         {"launchpadMaximized", value.launchpadMaximized}, {"removed", value.removed},
+                         {"launchpadMaximized", value.launchpadMaximized}, {"launchpadReflowAnimation", value.launchpadReflowAnimation}, {"removed", value.removed},
+                         {"launchpadAutoClassify", value.launchpadAutoClassify}, {"autoClassified", value.autoClassified},
                          {"position", value.position}, {"positionMode", value.positionMode}, {"positionOffset", value.positionOffset},
                          {"edge", static_cast<int>(value.edge)}, {"showStartMenu", value.showStartMenu}, {"launchpadEnabled", value.launchpadEnabled},
                          {"bottomOffset", value.bottomOffset}, {"iconSpacing", value.iconSpacing},
@@ -239,13 +319,19 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         optional += hasCollections ? 1 : 0;
         optional += json.contains("dockCollections") ? 1 : 0;
         optional += json.contains("removed") ? 1 : 0;
+        optional += json.contains("autoClassified") ? 1 : 0;
         optional += json.contains("launchpadMaximized") ? 1 : 0;
         optional += json.contains("showStartMenu") ? 1 : 0;
         optional += json.contains("animationDuration") ? 1 : 0;
         optional += json.contains("edge") ? 1 : 0;
         optional += json.contains("summonMode") ? 1 : 0;
         optional += json.contains("showNotificationArea") ? 1 : 0;
-        for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled", "summonShortcutCode", "iconScale", "position", "positionMode", "positionOffset", "bottomOffset", "iconSpacing","launchpadScale","launchpadIconScale",
+        for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview",
+                                "showRunningIndicator", "runningIndicatorStyle", "runningIndicatorSize", "runningIndicatorOffset",
+                                "showLabels", "labelFontSize", "labelTextColor", "labelBackgroundColor", "labelBackgroundOpacity", "labelCornerRadius",
+                                "animation", "animateRestore", "animateLaunch", "animateClose", "doubleClickLaunch", "fullContextMenu", "performanceMode",
+                                "launchpadEnabled", "launchpadReflowAnimation", "launchpadAutoClassify", "summonEnabled", "summonShortcutCode", "iconScale",
+                                "hoverMagnification", "hoverRange", "iconTheme", "position", "positionMode", "positionOffset", "bottomOffset", "iconSpacing","launchpadScale","launchpadIconScale",
                                 "screen", "screenIdentity", "lumeVisible", "lumePosition", "reflectionRatio", "reflectionTransparency"})
             optional += json.contains(key) ? 1 : 0;
         if (json.size() != 5u + optional || !json.contains("version") || json.at("version") != 1 ||
@@ -253,7 +339,9 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         Preferences value;
         value.enabled = json.at("enabled").get<bool>();
         value.frosted = json.at("frosted").get<bool>();
-        for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled"})
+        for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview",
+                                "showRunningIndicator", "showLabels", "animation", "animateRestore", "animateLaunch", "animateClose",
+                                "doubleClickLaunch", "fullContextMenu", "launchpadEnabled", "launchpadReflowAnimation", "launchpadAutoClassify", "summonEnabled"})
             if (json.contains(key) && !json.at(key).is_boolean()) return false;
         if (json.contains("transparent")) value.transparent = json.at("transparent").get<bool>();
         if (json.contains("acrylic")) value.acrylic = json.at("acrylic").get<bool>();
@@ -275,7 +363,29 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         }
         if (json.contains("runningPreview")) value.runningPreview = json.at("runningPreview").get<bool>();
         if (json.contains("showRunning")) value.showRunning = json.at("showRunning").get<bool>();
+        if (json.contains("showRunningIndicator")) value.showRunningIndicator = json.at("showRunningIndicator").get<bool>();
+        if (json.contains("showLabels")) value.showLabels = json.at("showLabels").get<bool>();
+        if (json.contains("doubleClickLaunch")) value.doubleClickLaunch = json.at("doubleClickLaunch").get<bool>();
+        if (json.contains("fullContextMenu")) value.fullContextMenu = json.at("fullContextMenu").get<bool>();
+        if (json.contains("runningIndicatorStyle")) {
+            if (!json.at("runningIndicatorStyle").is_string()) return false;
+            const auto style = json.at("runningIndicatorStyle").get<std::string>();
+            if (style == "dot") value.runningIndicatorStyle = RunningIndicatorStyle::Dot;
+            else if (style == "pill") value.runningIndicatorStyle = RunningIndicatorStyle::Pill;
+            else if (style == "glow") value.runningIndicatorStyle = RunningIndicatorStyle::Glow;
+            else return false;
+        }
+        if (json.contains("performanceMode")) {
+            if (!json.at("performanceMode").is_string()) return false;
+            const auto mode = json.at("performanceMode").get<std::string>();
+            if (mode == "quality") value.performanceMode = PerformanceMode::Quality;
+            else if (mode == "balanced") value.performanceMode = PerformanceMode::Balanced;
+            else if (mode == "power-saving") value.performanceMode = PerformanceMode::PowerSaving;
+            else return false;
+        }
         if (json.contains("launchpadEnabled")) value.launchpadEnabled = json.at("launchpadEnabled").get<bool>();
+        if (json.contains("launchpadReflowAnimation")) value.launchpadReflowAnimation = json.at("launchpadReflowAnimation").get<bool>();
+        if (json.contains("launchpadAutoClassify")) value.launchpadAutoClassify = json.at("launchpadAutoClassify").get<bool>();
         if (json.contains("showStartMenu")) {
             if (!json.at("showStartMenu").is_boolean()) return false;
             value.showStartMenu = json.at("showStartMenu").get<bool>();
@@ -315,9 +425,28 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
             if (!json.at("iconScale").is_number_integer()||json.at("iconScale")<50||json.at("iconScale")>140) return false;
             value.iconScale = std::min(120,json.at("iconScale").get<int>());
         }
+        for (const auto& field : {std::pair{"hoverMagnification", &value.hoverMagnification},
+                                  std::pair{"hoverRange", &value.hoverRange}}) {
+            if (!json.contains(field.first)) continue;
+            if (!json.at(field.first).is_number_integer()) return false;
+            const int low = field.first == std::string("hoverMagnification") ? MinHoverMagnification : MinHoverRange;
+            const int high = field.first == std::string("hoverMagnification") ? MaxHoverMagnification : MaxHoverRange;
+            if (json.at(field.first) < low || json.at(field.first) > high) return false;
+            *field.second = json.at(field.first).get<int>();
+        }
+        if (json.contains("iconTheme")) {
+            if (!json.at("iconTheme").is_string()) return false;
+            value.iconTheme = json.at("iconTheme").get<std::string>();
+            if (value.iconTheme != DefaultIconTheme && value.iconTheme != ClassicIconTheme) return false;
+        }
         for (const auto& field : {std::pair{"position", &value.position},
                                   std::pair{"reflectionRatio", &value.reflectionRatio},
                                   std::pair{"reflectionTransparency", &value.reflectionTransparency},
+                                  std::pair{"runningIndicatorSize", &value.runningIndicatorSize},
+                                  std::pair{"runningIndicatorOffset", &value.runningIndicatorOffset},
+                                  std::pair{"labelFontSize", &value.labelFontSize},
+                                  std::pair{"labelBackgroundOpacity", &value.labelBackgroundOpacity},
+                                  std::pair{"labelCornerRadius", &value.labelCornerRadius},
                                   std::pair{"launchpadScale", &value.launchpadScale},
                                   std::pair{"launchpadIconScale", &value.launchpadIconScale},
                                   std::pair{"bottomOffset", &value.bottomOffset},
@@ -327,11 +456,18 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
             if(json.at(field.first)<0||json.at(field.first)>10000)return false;
             *field.second = json.at(field.first).get<int>();
         }
+        for (const auto& field : {std::pair{"labelTextColor", &value.labelTextColor},
+                                  std::pair{"labelBackgroundColor", &value.labelBackgroundColor}}) {
+            if (!json.contains(field.first)) continue;
+            if (!json.at(field.first).is_number_integer() || json.at(field.first) < 0 || json.at(field.first) > MaxLabelColor) return false;
+            *field.second = json.at(field.first).get<int>();
+        }
         if (json.contains("launchpadMaximized")) {
             if (!json.at("launchpadMaximized").is_boolean()) return false;
             value.launchpadMaximized = json.at("launchpadMaximized").get<bool>();
         }
         if (json.contains("removed") && !ReadPaths(json.at("removed"), value.removed)) return false;
+        if (json.contains("autoClassified") && !ReadPaths(json.at("autoClassified"), value.autoClassified)) return false;
         if (json.contains("lumeVisible")) {
             if (!json.at("lumeVisible").is_boolean()) return false;
             value.lumeVisible = json.at("lumeVisible").get<bool>();
@@ -374,6 +510,57 @@ std::vector<Entry> CollectionItems(const Collection& collection, const TextKey& 
         items.push_back({path, EntryName(path), true});
     }
     return items;
+}
+
+bool AutoClassify(Preferences& value, const std::vector<std::string>& desktop, const TextKey& pathKey) {
+    if (!value.launchpadAutoClassify || !pathKey) return false;
+    std::set<std::string> processed, dismissed, hidden, seen;
+    for (const auto& path : value.autoClassified) processed.insert(pathKey(path));
+    for (const auto& path : value.removed) dismissed.insert(pathKey(path));
+    for (const auto& collection : value.collections)
+        for (const auto& path : collection.paths) hidden.insert(pathKey(path));
+    std::vector<std::string> candidates;
+    const auto gather = [&](const std::vector<std::string>& paths) {
+        for (const auto& path : paths) {
+            const auto key = pathKey(path);
+            if (key.empty() || dismissed.count(key) || !seen.insert(key).second) continue;
+            candidates.push_back(path);
+        }
+    };
+    gather(desktop);
+    gather(value.added);
+    bool changed = false;
+    for (const auto& path : candidates) {
+        const auto key = pathKey(path);
+        if (processed.count(key)) continue;
+        // Record a one-time decision for every visible item, including paths
+        // already filed manually. Removing a manual member can therefore never
+        // trigger an endless auto-add loop.
+        if (value.autoClassified.size() < MaxOrder) {
+            value.autoClassified.push_back(path);
+            processed.insert(key);
+            changed = true;
+        }
+        if (hidden.count(key)) continue;
+        const auto category = CategoryFor(path);
+        if (!category) continue;
+        Collection* target = nullptr;
+        for (auto& collection : value.collections)
+            if (collection.title == category->title) { target = &collection; break; }
+        if (!target) {
+            if (value.collections.size() >= MaxCollections) continue;
+            std::string id = category->id;
+            unsigned suffix = 2;
+            while (FindCollection(value, id)) id = std::string(category->id) + "-" + std::to_string(suffix++);
+            value.collections.push_back({id, category->title, {}});
+            target = &value.collections.back();
+            if (value.order.size() < MaxOrder) value.order.insert(value.order.begin(), CollectionKey(id));
+        }
+        if (target->paths.size() >= MaxAdded) continue;
+        target->paths.push_back(path);
+        hidden.insert(key);
+    }
+    return changed;
 }
 
 std::vector<Entry> LaunchpadItems(const std::vector<std::string>& desktop, const std::vector<std::string>& added,

@@ -61,6 +61,18 @@ bool Conflict() {
     }
     CloseHandle(snapshot); return conflict;
 }
+bool PreviousCoreProcessPresent() {
+    DWORD session=0; ProcessIdToSessionId(GetCurrentProcessId(),&session);
+    HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+    if(snapshot==INVALID_HANDLE_VALUE)return true;
+    PROCESSENTRY32W entry{};entry.dwSize=sizeof(entry);bool found=false;
+    for(BOOL more=Process32FirstW(snapshot,&entry);more;more=Process32NextW(snapshot,&entry)){
+        if(_wcsicmp(entry.szExeFile,L"LumeTaskbarCore.exe")!=0)continue;
+        DWORD candidate=0;
+        if(ProcessIdToSessionId(entry.th32ProcessID,&candidate)&&candidate==session){found=true;break;}
+    }
+    CloseHandle(snapshot);return found;
+}
 }
 struct WindowsTaskbarPort::Impl {
     Impl(TaskbarPaths value, const std::atomic_bool& c) : paths(std::move(value)), cancel(c) {
@@ -137,6 +149,11 @@ struct WindowsTaskbarPort::Impl {
     }
     Error StopCore(bool previous) {
         if (!paths.allowSystemEffects) return Error::SystemEffectsDisabled;
+        // Journal ownership outlives an abruptly terminated host. If the old
+        // child is already gone (its kill-on-close job ended), there is nothing
+        // to recover and launching a short-lived recovery core only delays the
+        // single ordinary launch. A surviving core still uses the full path.
+        if(previous&&!core->HasProcess()&&!PreviousCoreProcessPresent())return Error::None;
         return core->Stop(previous);
     }
     TaskbarPaths paths;

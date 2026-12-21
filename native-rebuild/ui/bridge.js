@@ -724,12 +724,24 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
             (action==='material' && materials.includes(value)) ||
             (action==='shortcut' && validRadialShortcut(value)))))) ||
         (kind === 'dock' && ((parts.length===2 && action==='reset') ||
-          (parts.length===3 && ((['enabled','reflection','showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','showStartMenu','launchpadEnabled','systemTray','showNotificationArea','summonEnabled','summonCapture'].includes(action) && typeof value==='boolean') ||
+          (parts.length===3 && ((['enabled','reflection','showRunning','runningPreview','showRunningIndicator','showLabels','animation','animateRestore','animateLaunch','animateClose','doubleClickLaunch','fullContextMenu','showStartMenu','launchpadEnabled','launchpadReflowAnimation','launchpadAutoClassify','systemTray','showNotificationArea','summonEnabled','summonCapture'].includes(action) && typeof value==='boolean') ||
             (action==='screen' && integerIn(value,0,64)) ||
             (action==='summonMode' && validDockSummonMode(value)) ||
             (action==='summonShortcut' && validDockSummonShortcut(value)) ||
             (['reflectionRatio','reflectionTransparency'].includes(action) && integerIn(value,0,100)) ||
             (action==='iconScale' && integerIn(value,50,120)) ||
+            (action==='hoverMagnification' && integerIn(value,100,150)) ||
+            (action==='hoverRange' && integerIn(value,100,280)) ||
+            (action==='iconTheme' && ['glyph','lume'].includes(value)) ||
+            (action==='runningIndicatorStyle' && ['dot','pill','glow'].includes(value)) ||
+            (action==='runningIndicatorSize' && integerIn(value,60,160)) ||
+            (action==='runningIndicatorOffset' && integerIn(value,0,12)) ||
+            (action==='labelFontSize' && integerIn(value,10,18)) ||
+            (action==='labelTextColor' && integerIn(value,0,0xffffff)) ||
+            (action==='labelBackgroundColor' && integerIn(value,0,0xffffff)) ||
+            (action==='labelBackgroundOpacity' && integerIn(value,0,100)) ||
+            (action==='labelCornerRadius' && integerIn(value,0,16)) ||
+            (action==='performanceMode' && ['quality','balanced','power-saving'].includes(value)) ||
             (action==='animationDuration' && integerIn(value,50,2000)) ||
             (action==='launchpadScale' && integerIn(value,60,140)) ||
             (action==='launchpadIconScale' && integerIn(value,50,120)) ||

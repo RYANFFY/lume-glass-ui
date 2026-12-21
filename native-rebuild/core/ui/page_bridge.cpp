@@ -139,6 +139,15 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|dock|launchpadIconScale|",50,120,PageCommand::DockLaunchpadIconScaleFirst},
         {L"v1|dock|reflectionRatio|",0,100,PageCommand::DockReflectionRatioFirst},
         {L"v1|dock|reflectionTransparency|",0,100,PageCommand::DockReflectionTransparencyFirst},
+        {L"v1|dock|hoverMagnification|",100,150,PageCommand::DockHoverMagnificationFirst},
+        {L"v1|dock|hoverRange|",100,280,PageCommand::DockHoverRangeFirst},
+        {L"v1|dock|runningIndicatorSize|",60,160,PageCommand::DockRunningIndicatorSizeFirst},
+        {L"v1|dock|runningIndicatorOffset|",0,12,PageCommand::DockRunningIndicatorOffsetFirst},
+        {L"v1|dock|labelFontSize|",10,18,PageCommand::DockLabelFontSizeFirst},
+        {L"v1|dock|labelTextColor|",0,16777215,PageCommand::DockLabelTextColorFirst},
+        {L"v1|dock|labelBackgroundColor|",0,16777215,PageCommand::DockLabelBackgroundColorFirst},
+        {L"v1|dock|labelBackgroundOpacity|",0,100,PageCommand::DockLabelBackgroundOpacityFirst},
+        {L"v1|dock|labelCornerRadius|",0,16,PageCommand::DockLabelCornerRadiusFirst},
         {L"v1|spectrum|size|",50,300,PageCommand::SpectrumSizeFirst},
         {L"v1|spectrum|pulse|barWidth|",2,24,PageCommand::SpectrumPulseBarWidthFirst},
         {L"v1|spectrum|pulse|barGap|",0,12,PageCommand::SpectrumPulseBarGapFirst},
@@ -150,7 +159,7 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
     for(const auto& command:numericCommands) {
         if(message.substr(0,command.prefix.size())!=command.prefix)continue;
         const auto number=message.substr(command.prefix.size());
-        if(number.empty()||number.size()>7||(number.size()>1&&number.front()==L'0'))return PageCommand::Invalid;
+        if(number.empty()||number.size()>8||(number.size()>1&&number.front()==L'0'))return PageCommand::Invalid;
         int value=0;
         for(const auto ch:number) {
             if(ch<L'0'||ch>L'9')return PageCommand::Invalid;
@@ -452,9 +461,15 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|dock|edge|right", PageCommand::DockEdgeRight},
         {L"v1|dock|launchpadEnabled|true", PageCommand::DockLaunchpadEnable},
         {L"v1|dock|launchpadEnabled|false", PageCommand::DockLaunchpadDisable},
+        {L"v1|dock|launchpadReflowAnimation|true", PageCommand::DockLaunchpadReflowOn},
+        {L"v1|dock|launchpadReflowAnimation|false", PageCommand::DockLaunchpadReflowOff},
+        {L"v1|dock|launchpadAutoClassify|true", PageCommand::DockLaunchpadAutoClassifyOn},
+        {L"v1|dock|launchpadAutoClassify|false", PageCommand::DockLaunchpadAutoClassifyOff},
         {L"v1|dock|showStartMenu|true", PageCommand::DockStartMenuOn},
         {L"v1|dock|showStartMenu|false", PageCommand::DockStartMenuOff},
         {L"v1|dock|material|none", PageCommand::DockNoMaterial},
+        {L"v1|dock|iconTheme|glyph", PageCommand::DockIconThemeGlyph},
+        {L"v1|dock|iconTheme|lume", PageCommand::DockIconThemeClassic},
         {L"v1|dock|reflection|true", PageCommand::DockReflectionOn},
         {L"v1|dock|reflection|false", PageCommand::DockReflectionOff},
         {L"v1|dock|animation|true", PageCommand::DockAnimationOn},
@@ -469,6 +484,20 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|dock|runningPreview|true", PageCommand::DockRunningPreviews},
         {L"v1|dock|showRunning|true", PageCommand::DockShowRunningOn},
         {L"v1|dock|showRunning|false", PageCommand::DockShowRunningOff},
+        {L"v1|dock|showRunningIndicator|true", PageCommand::DockRunningIndicatorOn},
+        {L"v1|dock|showRunningIndicator|false", PageCommand::DockRunningIndicatorOff},
+        {L"v1|dock|runningIndicatorStyle|dot", PageCommand::DockRunningIndicatorDot},
+        {L"v1|dock|runningIndicatorStyle|pill", PageCommand::DockRunningIndicatorPill},
+        {L"v1|dock|runningIndicatorStyle|glow", PageCommand::DockRunningIndicatorGlow},
+        {L"v1|dock|showLabels|true", PageCommand::DockLabelsOn},
+        {L"v1|dock|showLabels|false", PageCommand::DockLabelsOff},
+        {L"v1|dock|doubleClickLaunch|true", PageCommand::DockDoubleClickLaunchOn},
+        {L"v1|dock|doubleClickLaunch|false", PageCommand::DockDoubleClickLaunchOff},
+        {L"v1|dock|fullContextMenu|true", PageCommand::DockFullContextMenuOn},
+        {L"v1|dock|fullContextMenu|false", PageCommand::DockFullContextMenuOff},
+        {L"v1|dock|performanceMode|quality", PageCommand::DockPerformanceQuality},
+        {L"v1|dock|performanceMode|balanced", PageCommand::DockPerformanceBalanced},
+        {L"v1|dock|performanceMode|power-saving", PageCommand::DockPerformancePowerSaving},
         {L"v1|dock|systemTray|true", PageCommand::DockSystemTrayOn},
         {L"v1|dock|systemTray|false", PageCommand::DockSystemTrayOff},
         {L"v1|dock|showNotificationArea|true", PageCommand::DockNotificationAreaOn},

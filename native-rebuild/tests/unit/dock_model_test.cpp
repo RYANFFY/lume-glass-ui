@@ -47,6 +47,26 @@ int main() {
           "items are sorted by case-insensitive name; shortcuts drop .lnk");
     Check(items[2].added && items[1].added && !items[0].added, "user-added items are marked even when also on the desktop");
 
+    {
+        Preferences autoPrefs;
+        autoPrefs.collections.push_back({"manual-games", "游戏", {"C:\\D\\Steam.lnk"}});
+        const std::vector<std::string> desktopPaths{
+            "C:\\D\\Steam.lnk", "C:\\D\\Apex Legends.url", "C:\\D\\微信.lnk",
+            "C:\\D\\说明.docx", "C:\\D\\Unknown Tool.lnk"};
+        Check(AutoClassify(autoPrefs, desktopPaths, key), "auto classification processes unseen launchpad paths");
+        const auto* games = FindCollection(autoPrefs, "manual-games");
+        const auto* chat = FindCollection(autoPrefs, "auto_chat");
+        const auto* files = FindCollection(autoPrefs, "auto_files");
+        Check(games && games->paths.size() == 2 && games->paths[1] == "C:\\D\\Apex Legends.url",
+              "auto classification reuses an existing collection with the same title");
+        Check(chat && chat->paths == std::vector<std::string>{"C:\\D\\微信.lnk"},
+              "auto classification creates a missing collection");
+        Check(files && files->paths == std::vector<std::string>{"C:\\D\\说明.docx"},
+              "documents use the existing Files category");
+        Check(!AutoClassify(autoPrefs, desktopPaths, key) && autoPrefs.autoClassified.size() == 5,
+              "each path is classified only once, including unrecognised paths");
+    }
+
     // Removing from the launchpad: added items leave `added`, desktop items are
     // hidden (the file stays); adding the path again shows it once more.
     {
@@ -547,6 +567,43 @@ int main() {
               "unknown names and non-string Dock summon modes are rejected from preferences");
         Check(!Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[],"summonShortcutCode":371})", reopened, key),
               "reserved Dock summon shortcut is rejected from preferences");
+    }
+    {
+        Preferences custom;
+        custom.showRunningIndicator = true;
+        custom.runningIndicatorStyle = RunningIndicatorStyle::Glow;
+        custom.runningIndicatorSize = 145;
+        custom.runningIndicatorOffset = 7;
+        custom.showLabels = true;
+        custom.labelFontSize = 17;
+        custom.labelTextColor = 0x12ABEF;
+        custom.labelBackgroundColor = 0x030405;
+        custom.labelBackgroundOpacity = 41;
+        custom.labelCornerRadius = 14;
+        custom.doubleClickLaunch = true;
+        custom.fullContextMenu = true;
+        custom.performanceMode = PerformanceMode::Balanced;
+        std::string encoded;
+        Preferences reopened;
+        Check(Encode(custom, encoded) && Decode(encoded, reopened, key) &&
+              reopened.runningIndicatorStyle == RunningIndicatorStyle::Glow && reopened.runningIndicatorSize == 145 &&
+              reopened.runningIndicatorOffset == 7 && reopened.labelFontSize == 17 &&
+              reopened.labelTextColor == 0x12ABEF && reopened.labelBackgroundColor == 0x030405 &&
+              reopened.labelBackgroundOpacity == 41 && reopened.labelCornerRadius == 14 &&
+              reopened.doubleClickLaunch && reopened.fullContextMenu &&
+              reopened.performanceMode == PerformanceMode::Balanced,
+              "Dock indicator, label, interaction and performance preferences round-trip");
+        reopened.labelBackgroundColor = 0x1000000;
+        Check(!Valid(reopened, key), "label colours outside 24-bit RGB are rejected");
+        reopened.labelBackgroundColor = 0;
+        reopened.performanceMode = static_cast<PerformanceMode>(9);
+        Check(!Valid(reopened, key), "unknown Dock performance modes are rejected");
+        Preferences old;
+        Check(Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[]})", old, key) &&
+              old.showRunningIndicator && old.showLabels && old.runningIndicatorStyle == RunningIndicatorStyle::Dot &&
+              old.labelFontSize == 12 && old.labelBackgroundOpacity == 72 && !old.doubleClickLaunch &&
+              !old.fullContextMenu && old.performanceMode == PerformanceMode::Quality,
+              "old Dock preferences keep the existing visuals, single-click and quality defaults");
     }
     if (failures) return 1;
     std::cout << "dock model passed\n";

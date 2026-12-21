@@ -113,12 +113,13 @@ struct OrganizerIconCache::Impl {
         OrganizerIconExtractor extractor;
         ++workers;ready.set_value(true);
         for(;;){
-            std::wstring path;unsigned pixelSize=0;
+            std::wstring path;unsigned pixelSize=0;std::uint64_t version=0;
             {
                 std::lock_guard<std::mutex> lock(mutex);
                 if(cancelled||queue.empty()){accepting=false;break;}
                 path=std::move(queue.front());queue.pop_front();loading=path;
                 pixelSize=requestedSize;loadingSize=pixelSize;
+                version=versions[path];
                 ++attempts[path];
             }
             std::shared_ptr<const WidgetBitmap> pixels;
@@ -132,6 +133,10 @@ struct OrganizerIconCache::Impl {
                 loading.clear();loadingSize=0;
                 if(cancelled){accepting=false;break;}
                 const bool active=wanted.count(path)!=0;
+                if(versions[path]!=version){
+                    if(active)queue.push_front(path);
+                    continue;
+                }
                 if((active||keepRecent)&&pixelSize==requestedSize){
                     // A cold Shell lookup may fail once. Retry only inside this
                     // finite batch; a permanent miss must not retain a worker
@@ -164,6 +169,15 @@ struct OrganizerIconCache::Impl {
         }
         return SetPaths(paths,std::move(callback),size);
     }
+    void Invalidate(const std::vector<std::wstring>& paths){
+        std::lock_guard<std::mutex> lock(mutex);
+        for(const auto& path:paths){
+            ++versions[path];
+            cache.erase(path);
+            attempts.erase(path);
+            if(loading==path){loading.clear();loadingSize=0;}
+        }
+    }
     void Suspend(){
         cancelled=true;
         if(worker.joinable())worker.join();
@@ -185,6 +199,7 @@ struct OrganizerIconCache::Impl {
     std::set<std::wstring> wanted;
     std::map<std::wstring,CachedIcon> cache;
     std::map<std::wstring,unsigned> attempts;
+    std::map<std::wstring,std::uint64_t> versions;
     std::deque<std::wstring> queue;std::wstring loading;
     unsigned requestedSize=64,loadingSize=0;
     std::uint64_t useSerial=0;
@@ -194,6 +209,7 @@ OrganizerIconCache::OrganizerIconCache(Loader loader,bool keepRecent,std::size_t
 OrganizerIconCache::~OrganizerIconCache()=default;
 bool OrganizerIconCache::SetPaths(const std::vector<std::wstring>& paths,Notify notify,unsigned pixelSize){return impl_->SetPaths(paths,std::move(notify),pixelSize);}
 bool OrganizerIconCache::RetryMissing(){return impl_->RetryMissing();}
+void OrganizerIconCache::Invalidate(const std::vector<std::wstring>& paths){impl_->Invalidate(paths);}
 std::shared_ptr<const WidgetBitmap> OrganizerIconCache::Find(const std::wstring& path)const{return impl_->Find(path);}
 std::size_t OrganizerIconCache::CachedPaths()const{std::lock_guard<std::mutex> lock(impl_->mutex);return impl_->cache.size();}
 void OrganizerIconCache::Suspend(){impl_->Suspend();}

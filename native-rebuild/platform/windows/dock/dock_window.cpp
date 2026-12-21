@@ -35,6 +35,7 @@ constexpr wchar_t GhostClass[] = L"LumeNativeDockDragIcon", PreviewClass[] = L"L
 constexpr UINT_PTR PreviewTimer = 0x7c3;
 constexpr UINT PreviewHoverDelayMs = 500;
 constexpr UINT_PTR PreviewLeaveTimer = 0x7c4;
+constexpr UINT_PTR DoubleClickTimer = 0x7c5;
 constexpr UINT FrameMessage = WM_APP + 0x7c1;
 constexpr UINT PaintMessage = WM_APP + 0x7c3;
 constexpr double MinFrameInterval = 1.0 / 90.0;
@@ -112,11 +113,11 @@ std::size_t DockWindow::Hit(const std::vector<dock::Item>& items, float x, float
     }
     return None;
 }
-float DockWindow::Magnification(float distance, float spacing) {
-    const float t = distance / (IconSize + spacing) / Reach;
+float DockWindow::Magnification(float distance, float spacing, float maxScale, float reach) {
+    const float t = distance / (IconSize + spacing) / reach;
     if (t >= 1) return 1;
     const float falloff = (1 - t * t) * (1 - t * t);
-    return 1 + (MaxScale - 1) * falloff;
+    return 1 + (maxScale - 1) * falloff;
 }
 std::size_t DockWindow::DropSlot(const std::vector<dock::Item>& items, float x, std::size_t skip, float spacing) {
     // Count the other pinned items whose centre lies left of x; before the
@@ -137,6 +138,11 @@ struct DockWindow::Impl {
     HWND icons = nullptr, bar = nullptr;
     unsigned dpi = 96;
     bool frosted = false, visible = false, hovering = false, reducedMotion = false;
+    bool performanceLimited = false;
+    ULONGLONG performanceCheckedAt = 0;
+    std::string pendingClickKey;
+    ULONGLONG pendingClickDeadline = 0;
+    bool pendingSecondPress = false;
     bool paintPending=false;
     DockAppearance look;
     unsigned monitorDpi = 96;  // dpi is this times the icon scale
@@ -586,6 +592,29 @@ struct DockWindow::Impl {
         look.reflectionRatio = std::clamp(look.reflectionRatio, 0, 100);
         look.reflectionTransparency = std::clamp(look.reflectionTransparency, 0, 100);
         look.iconScale = std::clamp(look.iconScale, 50, 200);
+        look.hoverMagnification = std::clamp(look.hoverMagnification, dock::MinHoverMagnification, dock::MaxHoverMagnification);
+        look.hoverRange = std::clamp(look.hoverRange, dock::MinHoverRange, dock::MaxHoverRange);
+        if (look.iconTheme != dock::DefaultIconTheme && look.iconTheme != dock::ClassicIconTheme)
+            look.iconTheme = dock::DefaultIconTheme;
+        if (look.runningIndicatorStyle < dock::RunningIndicatorStyle::Dot ||
+            look.runningIndicatorStyle > dock::RunningIndicatorStyle::Glow)
+            look.runningIndicatorStyle = dock::RunningIndicatorStyle::Dot;
+        look.runningIndicatorSize = std::clamp(look.runningIndicatorSize,
+            dock::MinRunningIndicatorSize, dock::MaxRunningIndicatorSize);
+        look.runningIndicatorOffset = std::clamp(look.runningIndicatorOffset,
+            dock::MinRunningIndicatorOffset, dock::MaxRunningIndicatorOffset);
+        look.labelFontSize = std::clamp(look.labelFontSize, dock::MinLabelFontSize, dock::MaxLabelFontSize);
+        look.labelTextColor = std::clamp(look.labelTextColor, 0, dock::MaxLabelColor);
+        look.labelBackgroundColor = std::clamp(look.labelBackgroundColor, 0, dock::MaxLabelColor);
+        look.labelBackgroundOpacity = std::clamp(look.labelBackgroundOpacity,
+            dock::MinLabelBackgroundOpacity, dock::MaxLabelBackgroundOpacity);
+        look.labelCornerRadius = std::clamp(look.labelCornerRadius,
+            dock::MinLabelCornerRadius, dock::MaxLabelCornerRadius);
+        if (look.performanceMode < dock::PerformanceMode::Quality ||
+            look.performanceMode > dock::PerformanceMode::PowerSaving)
+            look.performanceMode = dock::PerformanceMode::Quality;
+        const bool doubleClickWasEnabled = this->look.doubleClickLaunch;
+        const auto previousPerformanceMode = this->look.performanceMode;
         if (!dock::ValidPosition(look.position)) look.position = dock::DefaultPosition;
         if (!dock::ValidPositionMode(look.positionMode)) look.positionMode = dock::PositionCenter;
         if (!dock::ValidPositionOffset(look.positionOffset)) look.positionOffset = dock::DefaultPositionOffset;
@@ -593,6 +622,8 @@ struct DockWindow::Impl {
         if (!dock::ValidIconSpacing(look.iconSpacing)) look.iconSpacing = dock::DefaultIconSpacing;
         frosted = look.frosted;
         if (look.transparent || look.acrylic) { material.Detach(); lastMaterial = {}; }
+        if (doubleClickWasEnabled && !look.doubleClickLaunch) CancelPendingClick(false);
+        if (previousPerformanceMode != look.performanceMode) InvalidatePerformanceLimit();
         const float previousPointerX = pointerX, previousPointerY = pointerY;
         const bool hadPointer = hovering && previousPointerX > -1e8f && previousPointerY > -1e8f;
         pressed = hover = None;
@@ -604,7 +635,7 @@ struct DockWindow::Impl {
             if (found != motion.end()) kept[key] = found->second;
             else {
                 Motion fresh;
-                fresh.scale.value = visible && !reducedMotion ? .3f : 1.f;  // new icons pop in
+                fresh.scale.value = visible && !LowMotion() ? .3f : 1.f;  // new icons pop in
                 kept[key] = fresh;
             }
         }
@@ -648,6 +679,84 @@ struct DockWindow::Impl {
     void RequestPaint() {
         if (icons && !paintPending) paintPending = PostMessageW(icons, PaintMessage, 0, 0) != FALSE;
     }
+    bool PerformanceLimited() {
+        if (look.performanceMode == dock::PerformanceMode::Quality) {
+            performanceLimited = false;
+            return false;
+        }
+        if (look.performanceMode == dock::PerformanceMode::PowerSaving) {
+            performanceLimited = true;
+            return true;
+        }
+        const auto now = GetTickCount64();
+        if (performanceCheckedAt && now - performanceCheckedAt < 1000) return performanceLimited;
+        performanceCheckedAt = now;
+        bool limited = window_layer::balancedIdle;
+        SYSTEM_POWER_STATUS power{};
+        if (GetSystemPowerStatus(&power))
+            limited = limited || power.ACLineStatus == 0 || power.SystemStatusFlag != 0;
+        limited = limited || GetSystemMetrics(SM_REMOTESESSION) != 0;
+        if (!limited && icons) {
+            RECT area{};
+            if (GetWindowRect(icons, &area)) {
+                const auto context = window_layer::ReadContext();
+                limited = context.allDisplays || context.exclusive ||
+                    std::any_of(context.fullscreen.begin(), context.fullscreen.end(),
+                                [&](const RECT& display) { return window_layer::Intersects(area, display); });
+            }
+        }
+        performanceLimited = limited;
+        return performanceLimited;
+    }
+    bool LowMotion() { return reducedMotion || PerformanceLimited(); }
+    void InvalidatePerformanceLimit() { performanceCheckedAt = 0; }
+    std::size_t PendingClickIndex() const {
+        if (pendingClickKey.empty()) return None;
+        for (std::size_t i = 0; i < items.size(); ++i)
+            if (Key(items[i]) == pendingClickKey) return i;
+        return None;
+    }
+    void CancelPendingClick(bool activate) {
+        if (icons) KillTimer(icons, DoubleClickTimer);
+        const auto index = activate ? PendingClickIndex() : None;
+        pendingClickKey.clear();
+        pendingClickDeadline = 0;
+        pendingSecondPress = false;
+        if (activate && index != None && ports.activate) ports.activate(index);
+    }
+    void ActivateOrQueue(std::size_t hit) {
+        if (!ports.activate || hit >= items.size()) return;
+        if (!look.doubleClickLaunch) {
+            ports.activate(hit);
+            return;
+        }
+        const auto key = Key(items[hit]);
+        const auto now = GetTickCount64();
+        if (pendingSecondPress) {
+            const bool same = pendingClickKey == key;
+            CancelPendingClick(false);
+            if (same) ports.activate(hit);
+            return;
+        }
+        if (!pendingClickKey.empty() && pendingClickKey == key && now < pendingClickDeadline) {
+            CancelPendingClick(false);
+            ports.activate(hit);
+            return;
+        }
+        if (!pendingClickKey.empty()) CancelPendingClick(true);
+        pendingClickKey = key;
+        const auto delay = std::max<UINT>(1, GetDoubleClickTime());
+        pendingClickDeadline = now + delay;
+        SetTimer(icons, DoubleClickTimer, delay, nullptr);
+    }
+    void CompletePendingClick() {
+        if (pendingSecondPress) return;
+        if (icons) KillTimer(icons, DoubleClickTimer);
+        const auto index = PendingClickIndex();
+        pendingClickKey.clear();
+        pendingClickDeadline = 0;
+        if (index != None && ports.activate) ports.activate(index);
+    }
     void RecycleHover(std::string target) {
         if (recycleHover == target) return;
         recycleHover = std::move(target);
@@ -668,6 +777,7 @@ struct DockWindow::Impl {
     bool Step() {
         const double now = AnimationSeconds();
         const float dt = std::clamp(static_cast<float>(now - lastFrame), .0005f, .05f);
+        const bool lowMotion = LowMotion();
         lastFrame = now;
         std::vector<dock::Item> rest;
         for (const auto i : order) rest.push_back(items[i]);
@@ -680,19 +790,20 @@ struct DockWindow::Impl {
             float target = 1;
             if (i == dragged) target = removing ? 0.f : DragScale;
             else if (hovering && dragged == None && gapSlot == None && items[i].kind != dock::Kind::Separator)
-                target = Magnification(std::abs(pointerRest - (slot.x + slot.width / 2)), Spacing());
-            moving |= m.scale.Step(target, dt, MagnifyOmega, MagnifyZeta, .0005f, reducedMotion);
-            moving |= m.offset.Step(0, dt, SlideOmega, SlideZeta, .05f, reducedMotion);
-            moving |= m.lift.Step(i == dragged ? DragLift : 0.f, dt, SlideOmega, SlideZeta, .05f, reducedMotion);
+                target = lowMotion ? 1.f : Magnification(std::abs(pointerRest - (slot.x + slot.width / 2)), Spacing(),
+                                                         look.hoverMagnification / 100.f, look.hoverRange / 100.f);
+            moving |= m.scale.Step(target, dt, MagnifyOmega, MagnifyZeta, .0005f, lowMotion);
+            moving |= m.offset.Step(0, dt, SlideOmega, SlideZeta, .05f, lowMotion);
+            moving |= m.lift.Step(i == dragged ? DragLift : 0.f, dt, SlideOmega, SlideZeta, .05f, lowMotion);
         }
-        moving |= gap.Step(gapSlot == None ? 0.f : 1.f, dt, SlideOmega, SlideZeta, .002f, reducedMotion);
+        moving |= gap.Step(gapSlot == None ? 0.f : 1.f, dt, SlideOmega, SlideZeta, .002f, lowMotion);
         if (recycling.started) {
-            const double duration = reducedMotion ? RecycleStillSeconds : RecycleAbsorbSeconds + RecycleSettleSeconds;
+            const double duration = lowMotion ? RecycleStillSeconds : RecycleAbsorbSeconds + RecycleSettleSeconds;
             if (now - recycling.started < duration) moving = true;
             else recycling = {};
         }
         Layout();
-        moving |= anchor.Step(RestAnchor(), dt, SlideOmega, SlideZeta, .05f, reducedMotion);
+        moving |= anchor.Step(RestAnchor(), dt, SlideOmega, SlideZeta, .05f, lowMotion);
         Anchor();
         return moving;
     }
@@ -734,7 +845,7 @@ struct DockWindow::Impl {
                 items[i].kind != dock::Kind::Separator) labelled = i;
         }
         DrawRecycleInFlight();
-        if (labelled != None && previewIndex == None) DrawLabel(labelled);
+        if (look.showLabels && labelled != None && previewIndex == None) DrawLabel(labelled);
         if (dragged != None) PaintGhost();
         if (!iconCanvas->Finish(iconBitmap) || !iconSurface.Present(icons, iconBitmap, &overlayOrigin)) {
             visible = false;
@@ -754,7 +865,7 @@ struct DockWindow::Impl {
         p.lightForeground = 1;
         // The material measures in the monitor's DIPs, not the zoomed ones.
         p.cornerRadius = BarCornerRadius() * look.iconScale / 100.f;
-        p.reducedMotion = reducedMotion;
+        p.reducedMotion = LowMotion();
         // While an icon is dragged (a Dock reorder, or a launchpad item
         // hovering for a drop) the pointer sits on the bar, and a moving
         // contact point makes the engine re-render refraction every frame.
@@ -786,7 +897,7 @@ struct DockWindow::Impl {
                                              RecycleSettleSeconds), 0.f, 1.f);
     }
     void DrawRecycleInFlight() {
-        if (!recycling.started || reducedMotion) return;
+        if (!recycling.started || LowMotion()) return;
         const float t = std::clamp(static_cast<float>((AnimationSeconds() - recycling.started) / RecycleAbsorbSeconds), 0.f, 1.f);
         if (t >= 1) return;
         const auto bin = std::find_if(order.begin(), order.end(), [&](std::size_t index) {
@@ -836,11 +947,12 @@ struct DockWindow::Impl {
         const bool binPulse = recycling.started && item.kind == dock::Kind::Pinned && item.path == recycling.target;
         if (binHover || binPulse) {
             const float settle = binPulse ? RecycleSettling() : 0.f;
-            const float alpha = binHover ? 1.f : reducedMotion ? .9f : (1 - settle);
-            const auto target = RecycleTile(r, 4 + (binPulse && !reducedMotion ? 2 * settle : 0));
+            const bool lowMotion = LowMotion();
+            const float alpha = binHover ? 1.f : lowMotion ? .9f : (1 - settle);
+            const auto target = RecycleTile(r, 4 + (binPulse && !lowMotion ? 2 * settle : 0));
             iconCanvas->Rounded(target, 12, 0x102733, .64f * alpha);
             iconCanvas->DashedRounded(target, 12, RecycleAccent, .98f * alpha, 1.6f);
-            if (binPulse && !reducedMotion && settle > 0) {
+            if (binPulse && !lowMotion && settle > 0) {
                 const float compress = 4.5f * std::sin(settle * 6.2831853f) * (1 - settle);
                 r = RecycleTile(r, -compress);
             }
@@ -883,7 +995,7 @@ struct DockWindow::Impl {
         else if (const auto bitmap = Icon(item)) {
             iconCanvas->ImageBitmap(bitmap, r);
             // The reflection stays on the row while the icon lifts or is dragged.
-            if (look.reflection && i != dragged && look.reflectionRatio > 0 && look.reflectionTransparency < 100) {
+            if (look.reflection && !PerformanceLimited() && i != dragged && look.reflectionRatio > 0 && look.reflectionTransparency < 100) {
                 const float reflectionTop = bottom + 1;
                 const float mirrorHeight = size * look.reflectionRatio / 100.f;
                 if (mirrorHeight > 0)
@@ -892,8 +1004,24 @@ struct DockWindow::Impl {
             }
         }
         else iconCanvas->Rounded(r, size * .22f, 0xffffff, .14f);
-        if (item.running && i != dragged)
-            iconCanvas->Rounded(Physical({left + size / 2 - 2, bottom + 6, 4, 4}), 2, 0xffffff, .85f);
+        if (look.showRunningIndicator && item.running && i != dragged) DrawRunningIndicator(left, bottom, size);
+    }
+    void DrawRunningIndicator(float left, float bottom, float size) {
+        const float scale = look.runningIndicatorSize / 100.f;
+        const float centerX = left + size / 2.f;
+        const float centerY = bottom + 8.f + look.runningIndicatorOffset;
+        if (look.runningIndicatorStyle == dock::RunningIndicatorStyle::Pill) {
+            const float width = 14.f * scale, height = std::max(2.f, 3.f * scale);
+            iconCanvas->Rounded(Physical({centerX - width / 2.f, centerY - height / 2.f, width, height}), height / 2.f, 0xffffff, .9f);
+            return;
+        }
+        if (look.runningIndicatorStyle == dock::RunningIndicatorStyle::Glow) {
+            for (const auto& [diameter, alpha] : {std::pair{12.f * scale, .14f}, std::pair{7.f * scale, .3f}, std::pair{3.5f * scale, .96f}})
+                iconCanvas->Rounded(Physical({centerX - diameter / 2.f, centerY - diameter / 2.f, diameter, diameter}), diameter / 2.f, 0xffffff, alpha);
+            return;
+        }
+        const float diameter = 4.f * scale;
+        iconCanvas->Rounded(Physical({centerX - diameter / 2.f, centerY - diameter / 2.f, diameter, diameter}), diameter / 2.f, 0xffffff, .85f);
     }
     std::shared_ptr<const WidgetBitmap> Icon(const dock::Item& item) {
         return ports.icon ? ports.icon(item) : nullptr;
@@ -1068,7 +1196,7 @@ struct DockWindow::Impl {
         if (!previewSurface.Upload(previewBitmap)) { HidePreview(); return; }
         if (opening) {
             window_layer::SetFullscreenBypass(preview, desktopLayer.FullscreenBypass());
-            if (!reducedMotion) previewSlideStart = AnimationSeconds();
+            if (!LowMotion()) previewSlideStart = AnimationSeconds();
         }
         PresentPreviewFrame();
         if (previewIndex == None) return;
@@ -1279,9 +1407,10 @@ struct DockWindow::Impl {
         const auto& m = motion[Key(items[i])];
         const float size = IconSize * m.scale.value;
         const auto icon = IconRect(i);
+        const float fontSize = static_cast<float>(look.labelFontSize);
         const float textSpace = Vertical() ? (look.edge == dock::Edge::Left ? SurfaceDepth - icon.x - size : icon.x) - 28 : 220;
-        const auto text = FitText(*iconCanvas, OrganizerWide(items[i].name), std::max(24.f, textSpace), 12);
-        const float width = iconCanvas->MeasureText(text, 12) + 20, height = 24;
+        const auto text = FitText(*iconCanvas, OrganizerWide(items[i].name), std::max(24.f, textSpace), fontSize);
+        const float width = iconCanvas->MeasureText(text, fontSize) + 20, height = std::max(24.f, fontSize + 12);
         float x = icon.x + (size - width) / 2, y = icon.y + (size - height) / 2;
         switch (look.edge) {
         case dock::Edge::Top: y = icon.y + size + 8; break;
@@ -1291,18 +1420,22 @@ struct DockWindow::Impl {
         }
         x = std::clamp(x, 0.f, std::max(0.f, (Vertical() ? SurfaceDepth : overlayWidth) - width));
         y = std::clamp(y, 0.f, std::max(0.f, (Vertical() ? overlayWidth : SurfaceDepth) - height));
-        iconCanvas->Rounded({x, y, width, height}, 8, 0x1c1c1e, .72f);
-        iconCanvas->Text(text, {x, y, width, height}, 12, 0xffffff, .95f, false, WidgetTextAlign::Center);
+        const float opacity = look.labelBackgroundOpacity / 100.f;
+        if (opacity > 0.f)
+            iconCanvas->Rounded({x, y, width, height}, std::min(static_cast<float>(look.labelCornerRadius), height / 2.f),
+                                look.labelBackgroundColor, opacity);
+        iconCanvas->Text(text, {x, y, width, height}, fontSize, look.labelTextColor, .95f, false, WidgetTextAlign::Center);
     }
     // Animated hit test in icon-layer coordinates.
     std::size_t HitAt(float x, float y) {
-        if (y < Headroom - IconSize * (MaxScale - 1) || y > Headroom + BarHeight || x < barLeft || x > barLeft + barWidth)
+        const float hoverLift = LowMotion() ? 0.f : IconSize * (look.hoverMagnification / 100.f - 1);
+        if (y < Headroom - hoverLift || y > Headroom + BarHeight || x < barLeft || x > barLeft + barWidth)
             return None;
         for (const auto i : order) {
             if (items[i].kind == dock::Kind::Separator) continue;
             const float left = barLeft + Visual(i);
             const float width = ItemWidth(items[i], motion[Key(items[i])].scale.value);
-            const float top = Headroom - IconSize * (MaxScale - 1), bottom = Headroom + BarHeight;
+            const float top = Headroom - hoverLift, bottom = Headroom + BarHeight;
             if (y >= top && y <= bottom && x >= left - Spacing() / 2 && x < left + width + Spacing() / 2) return i;
         }
         return None;
@@ -1312,8 +1445,9 @@ struct DockWindow::Impl {
         return vertical && (look.edge == dock::Edge::Top || look.edge == dock::Edge::Left) ? SurfaceDepth - value : value;
     }
     void Pointer(float x, float y) {
+        const float hoverLift = LowMotion() ? 0.f : IconSize * (look.hoverMagnification / 100.f - 1);
         hovering = dragged != None || (y >= Headroom && y <= Headroom + BarHeight && x >= barLeft && x <= barLeft + barWidth) ||
-                   (hover != None && y >= Headroom - IconSize * (MaxScale - 1));
+                   (hover != None && y >= Headroom - hoverLift);
         pointerX = x;
         pointerY = y;
         hover = hovering ? HitAt(x, y) : None;
@@ -1386,6 +1520,7 @@ struct DockWindow::Impl {
         return dragX - grabOffset * scale + IconSize * scale / 2;
     }
     void BeginDrag() {
+        CancelPendingClick(false);
         dragged = pressed;
         pinningRunning = false;
         const float scale = motion[Key(items[dragged])].scale.value;
@@ -1593,6 +1728,7 @@ struct DockWindow::Impl {
     void Stop() {
         visible = false;
         paintPending=false;
+        CancelPendingClick(false);
         desktopLayer.Stop();
         dragged = pressed = hover = gapSlot = None;
         collectTarget = discardTarget = None; dropCollection.clear();
@@ -1697,6 +1833,10 @@ struct DockWindow::Impl {
         }
         switch (message) {
         case WM_TIMER:
+            if (w == DoubleClickTimer) {
+                self->CompletePendingClick();
+                return 0;
+            }
             if (w == PreviewTimer) {
                 KillTimer(hwnd, PreviewTimer);
                 const auto index = std::exchange(self->pendingPreview, None);
@@ -1764,6 +1904,11 @@ struct DockWindow::Impl {
         case WM_LBUTTONDOWN: {
             const auto hit = self->HitAt(self->Dip(l, false), self->Dip(l, true));
             self->pressed = hit;
+            if (self->look.doubleClickLaunch && hit != None && !self->pendingClickKey.empty() &&
+                self->pendingClickKey == Key(self->items[hit]) && GetTickCount64() < self->pendingClickDeadline) {
+                KillTimer(hwnd, DoubleClickTimer);
+                self->pendingSecondPress = true;
+            }
             self->HidePreview();
             self->pressPoint = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
             if (hit != None && Movable(self->items[hit])) SetCapture(hwnd);
@@ -1794,7 +1939,7 @@ struct DockWindow::Impl {
             }
             if (GetCapture() == hwnd) ReleaseCapture();
             const auto hit = self->HitAt(self->Dip(l, false), self->Dip(l, true));
-            if (hit != None && hit == pressed && self->ports.activate) self->ports.activate(hit);
+            if (hit != None && hit == pressed) self->ActivateOrQueue(hit);
             return 0;
         }
         case WM_CAPTURECHANGED:
@@ -1805,6 +1950,7 @@ struct DockWindow::Impl {
             if (w == VK_ESCAPE && self->dragged != None) { ReleaseCapture(); return 0; }
             break;
         case WM_RBUTTONUP: {
+            self->CancelPendingClick(false);
             self->HidePreview();
             POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
             ClientToScreen(hwnd, &point);
@@ -1841,12 +1987,19 @@ struct DockWindow::Impl {
                     self->RequestPaint();
                 }
             }
+            self->InvalidatePerformanceLimit();
+            self->RequestPaint();
             if (w==SPI_SETDESKWALLPAPER && self->look.acrylic) InvalidateAcrylicWallpaper();
             if (w == SPI_SETWORKAREA && self->visible) {
                 if (!self->Position()) { self->visible = false; break; }
                 if (self->Paint()) self->RestackVisible();
             }
             break;
+        case WM_POWERBROADCAST:
+            self->InvalidatePerformanceLimit();
+            self->RequestPaint();
+            self->Animate();
+            return TRUE;
         }
         return DefWindowProcW(hwnd, message, w, l);
     }

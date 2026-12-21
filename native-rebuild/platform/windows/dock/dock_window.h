@@ -21,6 +21,21 @@ struct DockAppearance {
     int reflectionRatio = dock::DefaultReflectionRatio;
     int reflectionTransparency = dock::DefaultReflectionTransparency;
     int iconScale = 100;
+    int hoverMagnification = dock::DefaultHoverMagnification;
+    int hoverRange = dock::DefaultHoverRange;
+    std::string iconTheme = dock::DefaultIconTheme;
+    bool showRunningIndicator = true;
+    dock::RunningIndicatorStyle runningIndicatorStyle = dock::RunningIndicatorStyle::Dot;
+    int runningIndicatorSize = dock::DefaultRunningIndicatorSize;
+    int runningIndicatorOffset = dock::DefaultRunningIndicatorOffset;
+    bool showLabels = true;
+    int labelFontSize = dock::DefaultLabelFontSize;
+    int labelTextColor = dock::DefaultLabelTextColor;
+    int labelBackgroundColor = dock::DefaultLabelBackgroundColor;
+    int labelBackgroundOpacity = dock::DefaultLabelBackgroundOpacity;
+    int labelCornerRadius = dock::DefaultLabelCornerRadius;
+    bool doubleClickLaunch = false;
+    dock::PerformanceMode performanceMode = dock::PerformanceMode::Quality;
     int position = dock::DefaultPosition;
     int positionMode = dock::PositionCenter;
     int positionOffset = dock::DefaultPositionOffset;
@@ -114,7 +129,7 @@ public:
     static float Width(const std::vector<dock::Item>&, float spacing = Gap);
     // Magnification for an icon whose resting centre is `distance` DIPs from the pointer
     // (compact: 1 beyond Reach icon slots).
-    static float Magnification(float distance, float spacing = Gap);
+    static float Magnification(float distance, float spacing = Gap, float maxScale = MaxScale, float reach = Reach);
     // Pinned insertion slot (0..pinned count, excluding items[skip]) for a centre x in rest layout.
     static std::size_t DropSlot(const std::vector<dock::Item>&, float x, std::size_t skip = None, float spacing = Gap);
     // Item under x in the rest layout (bar-relative DIPs).

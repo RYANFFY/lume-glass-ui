@@ -4,6 +4,7 @@ import {mountSettingsSelect} from './settings-frame.js';
 import {mountSettingsChoice} from './settings-choice.js';
 import {mountSettingsRanges} from './settings-range.js';
 import {mountInteractionMotion} from './interaction-motion.js';
+import {createAtelierMotion} from './atelier-motion.js';
 import {
   initialState,
   reduce,
@@ -29,7 +30,7 @@ import {
 } from "./pages.js";
 import {updateClockPreview} from './clock.js';
 import {mountRadialShortcut} from './radial.js';
-import {mountDockSummonShortcut,syncDockControls} from './dock.js';
+import {mountDockSummonShortcut,syncDockControls,updateDockSettingsSearch,clearDockSettingsSearch,focusDockSettingsResult} from './dock.js';
 import {islandStatus,syncIslandControls,validIslandHoverDelay,previewIslandHoverDelay} from './dynamic-island.js';
 import {createComponentSettingsController} from './component-settings.js';
 import {createComponentSettingsCommands} from './component-settings-commands.js';
@@ -102,6 +103,7 @@ const content = document.querySelector("#content"),
   app = document.querySelector("#app"),
   notice = document.querySelector("#notice");
 const interactionMotion=mountInteractionMotion(app);
+const atelierMotion=createAtelierMotion(document.documentElement,content);
 const notices = createNoticeController(notice);
 let wallpaperPreviewLease=null,wallpaperPreviewIntent=null,wallpaperPendingRemove=null;
 let wallpaperStatsId="";
@@ -419,6 +421,7 @@ function render() {
   syncDropZone();
   updateVisibility();
   ensureWallpaperCatalog();
+  atelierMotion.render(state,state.view==="applicationSettings"?applicationSettingsSection:tab);
 }
 function syncDropZone() {
   const next=state.view==="wallpaperLocal"?"local":"none";
@@ -744,6 +747,12 @@ content.addEventListener("click", (event) => {
     if(['click','hover'].includes(mode)&&state.dynamicIsland.hover!==(mode==='hover'))request('dynamicIsland','hover',mode==='hover');
   } else if (button.matches('button[data-island-shape]')) {
     if(button.dataset.islandShape!==state.dynamicIsland.shape)request('dynamicIsland','shape',button.dataset.islandShape);
+  } else if (button.hasAttribute('data-dock-settings-search-clear')) {
+    clearDockSettingsSearch(content);
+  } else if (button.dataset.dockIndicatorStyle) {
+    if(state.dock.showRunningIndicator!==false&&button.dataset.dockIndicatorStyle!==(state.dock.runningIndicatorStyle??'dot'))request('dock','runningIndicatorStyle',button.dataset.dockIndicatorStyle);
+  } else if (button.dataset.dockPerformance) {
+    if(button.dataset.dockPerformance!==(state.dock.performanceMode??'quality'))request('dock','performanceMode',button.dataset.dockPerformance);
   } else if (button.dataset.dockScreen!==undefined) {
     const screen=Number(button.dataset.dockScreen);
     if(Number.isInteger(screen)&&screen>=0&&screen<=state.dock.screenCount&&screen!==state.dock.screen)request('dock','screen',screen);
@@ -755,6 +764,8 @@ content.addEventListener("click", (event) => {
     if(state.dock.summonEnabled&&mode!==state.dock.summonMode)request('dock','summonMode',mode);
   } else if (button.dataset.dockMaterial) {
     if(button.dataset.dockMaterial!==state.dock.material)request('dock','material',button.dataset.dockMaterial);
+  } else if (button.dataset.dockIconTheme) {
+    if(button.dataset.dockIconTheme!==(state.dock.iconTheme??'glyph'))request('dock','iconTheme',button.dataset.dockIconTheme);
   } else if (button.dataset.dockPosition) {
     if(button.dataset.dockPosition!==state.dock.positionMode)request('dock','positionMode',button.dataset.dockPosition);
   } else if (componentCommands.action(button.dataset.action)) return;
@@ -772,6 +783,7 @@ content.addEventListener("click", (event) => {
   } else if (button.dataset.tab) {
     tab = button.dataset.tab;
     render();
+    if(button.dataset.dockSearchTarget)focusDockSettingsResult(content,button.dataset.dockSearchTarget);
     if(state.view==='dynamicIsland'&&tab==='notifications')sendIslandNotificationCommand({version:1,scope:'island-notifications',action:'snapshot'});
   }
 });
@@ -809,6 +821,10 @@ content.addEventListener("input", (event) => {
     else previewIslandHoverDelay(event.target,event.target.valueAsNumber);
     return;
   }
+  if(event.target.matches('[data-dock-settings-search]')){
+    updateDockSettingsSearch(content,event.target.value);
+    return;
+  }
   if(componentCommands.input(event.target))return;
   if (event.target.matches(".SearchInput"))
     event.target.closest("form").querySelector(".SearchClear").hidden =
@@ -822,6 +838,15 @@ content.addEventListener("submit", (event) => {
   else if (query) dispatch({ type: "navigate", view: "search", query });
 });
 content.addEventListener("change", (event) => {
+  if(event.target.matches('[data-dock-color]')){
+    const key={ 'dock-label-text-color':'labelTextColor','dock-label-background-color':'labelBackgroundColor' }[event.target.id];
+    const match=/^#([0-9a-f]{6})$/i.exec(event.target.value);
+    if(key&&match&&!event.target.disabled&&!(state.dock.showLabels===false)){
+      const value=parseInt(match[1],16);
+      if(value!==state.dock[key])request('dock',key,value);
+    }
+    return;
+  }
   if(event.target.id==='dock-edge'){
     const edge=event.target.value;
     if(event.target.disabled||!['top','bottom','left','right'].includes(edge)){syncDockControls(content,state);return;}
@@ -1018,6 +1043,7 @@ window.addEventListener("beforeunload", () => {
   }
   applicationSettings.dispose();
   titlebar.dispose();
+  atelierMotion.dispose();
   unsubscribe();
 });
 render();

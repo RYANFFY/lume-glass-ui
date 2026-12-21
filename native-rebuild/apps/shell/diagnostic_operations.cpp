@@ -21,7 +21,9 @@ std::optional<std::string> DiagnosticModule(ui::PageCommand command) {
     if(value>=static_cast<int>(ui::PageCommand::MinimizeEnable)&&value<=static_cast<int>(ui::PageCommand::MinimizeUnhideDurationLast))return "minimize";
     if(value>=static_cast<int>(ui::PageCommand::RadialEnable)&&value<=static_cast<int>(ui::PageCommand::RadialShortcutLast))return "radial";
     if((value>=static_cast<int>(ui::PageCommand::DockEnable)&&value<=static_cast<int>(ui::PageCommand::DockLaunchpadIconScaleLast))||
+       (value>=static_cast<int>(ui::PageCommand::DockHoverMagnificationFirst)&&value<=static_cast<int>(ui::PageCommand::DockIconThemeClassic))||
        command==ui::PageCommand::DockShowRunningOn||command==ui::PageCommand::DockShowRunningOff||
+       command==ui::PageCommand::DockLaunchpadReflowOn||command==ui::PageCommand::DockLaunchpadReflowOff||
        command==ui::PageCommand::DockRunningIcons||command==ui::PageCommand::DockRunningPreviews||
        (command>=ui::PageCommand::DockAnimationOn&&command<=ui::PageCommand::DockAnimationDurationLast))return "dock";
     return {};
