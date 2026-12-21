@@ -1,0 +1,8 @@
+GSAP 3.15.1
+https://gsap.com/
+
+This directory contains the unmodified browser build `dist/gsap.min.js` from
+the `gsap` npm package. GSAP is distributed under the Standard "No Charge"
+License: https://gsap.com/standard-license/
+
+The package version and integrity are recorded in `../package-lock.json`.
