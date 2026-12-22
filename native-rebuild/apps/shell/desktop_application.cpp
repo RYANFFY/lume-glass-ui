@@ -604,7 +604,7 @@ struct DesktopApplication::State {
             if(const auto report=ParseDiagnosticReportCommand(message)) {
                 if(report->action=="open-logs")OpenLogFolder();
                 else if(report->action=="open-help")
-                    ShellExecuteW(window.Handle(),L"open",L"https://www.lumedesktop.com/bugs.html",nullptr,nullptr,SW_SHOWNORMAL);
+                    ShellExecuteW(window.Handle(),L"open",L"https://github.com/RYANFFY/lume-glass-ui/issues",nullptr,nullptr,SW_SHOWNORMAL);
                 else if(report->action=="copy")StartDiagnosticJob(DiagnosticJob::Copy,report->note);
                 else if(report->action=="self-check")StartDiagnosticJob(DiagnosticJob::Check,{});
                 else StartDiagnosticJob(DiagnosticJob::Report,report->note);
@@ -928,8 +928,9 @@ struct DesktopApplication::State {
         return result;
     }
     bool RequestUpdate(bool manual){
-        if(exiting||!applicationSettings.RequestUpdateCheck(manual))return false;
-        Post(applicationSettings.State());return true;
+        // Community edition is local-only: never check for upstream updates.
+        (void)manual;
+        return false;
     }
     bool PresentUpdate(const update_notification::Notice& notice){
         if(exiting)return false;
@@ -1435,7 +1436,7 @@ struct DesktopApplication::State {
             almanac.State(),todayTodo.State(),weather.State(),organizer.State(),dock.State(),desktopIcons.State(),
             taskbar.State(),minimize.State(),wallpaper.State(),applicationSettings.State()})
             RecordDiagnosticMessage(Utf8(snapshot));
-        updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Start();
+        updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");
         reminders.UpdateAppearance(Appearance());remindersStarted=true;reminders.Start();
         // Restack desktop widgets when Explorer replaces the desktop host after
         // they were shown (late desktop at boot, wallpaper WorkerW, Explorer restart).

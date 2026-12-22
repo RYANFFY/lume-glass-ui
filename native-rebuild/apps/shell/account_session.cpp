@@ -146,6 +146,8 @@ struct AccountSession::Impl {
         : options(std::move(value)), notify(std::move(callback)), uiThread(GetCurrentThreadId()) {
         if (!options.clock) options.clock = UnixNow;
         disabled = options.verification && (!options.transport || !options.credentials);
+        // Community edition is local-only: never restore or authorize an account.
+        disabled = true;
         if (!options.verification) {
             if (!options.transport) options.transport = std::make_shared<native::WinHttpTransport>();
             if (!options.credentials) options.credentials = std::make_shared<native::DpapiCredentials>(options.storageDirectory);

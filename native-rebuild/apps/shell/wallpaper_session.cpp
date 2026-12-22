@@ -1004,6 +1004,10 @@ struct WallpaperSession::Impl {
         Publish();
     }
     void Refresh(bool videoOnly=false) {
+        // Community edition has no wallpaper catalog surface and never fetches it.
+        (void)videoOnly;
+        return;
+#if 0
         if(catalogStatus=="loading")return;
         // A previous first-run image fetch may have been interrupted. Preserve
         // the lightweight path only when that collection is already complete.
@@ -1023,6 +1027,8 @@ struct WallpaperSession::Impl {
                 catalogWorker.join();AcceptCatalog(std::move(result));
             });
         });
+    }
+#endif
     }
     void RequestDownload(const std::string& id,std::vector<std::uint64_t> applyTargets,
                          std::uint64_t requestCancellation) {

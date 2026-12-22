@@ -636,7 +636,9 @@ void RemoveRetiredBundledFoliaRuntime(const fs::path& installRoot) noexcept {
 }
 fs::path EnsureFoliaRuntime(const fs::path& executable, const fs::path& accounts, const Cancelled& cancelled,
                            const std::function<void(std::string_view)>& phase) {
-    return Ensure(executable, accounts, cancelled, phase);
+    // Community edition is local-only: never download the upstream music runtime.
+    (void)executable; (void)accounts; (void)cancelled; (void)phase;
+    return {};
 }
 #ifdef LUME_FOLIA_DOWNLOAD_TESTING
 fs::path EnsureFoliaRuntimeForTests(const fs::path& executable, const fs::path& accounts, const Cancelled& cancelled,

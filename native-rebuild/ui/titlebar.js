@@ -45,6 +45,7 @@ export function mountTitlebar(host, bridge, unavailable=()=>{}, callbacks={}) {
     )
     .join("")}</div></div>`;
   const root=host.firstElementChild,$=selector=>root.querySelector(selector);
+  root.classList.toggle('lume-titlebar--community',!!callbacks.community);
   const login=$('.lume-titlebar__login'),menu=$('[data-lume-account-menu]'),account=$('.lume-titlebar__account');
   const menuItems=[...menu.querySelectorAll('[role="menuitem"]')],avatar=$('.lume-titlebar__avatar');
   let fullscreen=false,immersive=false,hovered=false,menuOpen=false,disposed=false,language='zh-CN',surface='panel',pending=null,localError='',failedAvatar='';

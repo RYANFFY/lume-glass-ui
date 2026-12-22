@@ -144,6 +144,10 @@ bool MayRetryDirect(DWORD error) noexcept {
         error == ERROR_WINHTTP_BAD_AUTO_PROXY_SCRIPT;
 }
 HttpResponse WinHttpTransport::Send(const HttpRequest& request, const Cancellation& cancel) {
+    // Community edition is local-only: the account transport is permanently closed.
+    (void)request; (void)cancel;
+    throw Failure(Error::Network);
+#if 0
     cancel.Check();
     if (!ValidTarget(request.target, request.method, request.url, !request.bearer.empty()) ||
         request.body.size() > MaxAvatarBytes || request.maxResponse > MaxAvatarBytes || !request.maxResponse ||
@@ -160,5 +164,7 @@ HttpResponse WinHttpTransport::Send(const HttpRequest& request, const Cancellati
         try { return Attempt(request, cancel, true); }
         catch (const NativeFailure&) { cancel.Check(); throw Failure(Error::Network); }
     }
+}
+#endif
 }
 }

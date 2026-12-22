@@ -9,7 +9,9 @@ import {localizeChinese} from './localization.js';
 
 export {validApplicationSettingsState as isApplicationSettingsSnapshot};
 
-const sections=['general','performance','user',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about'];
+// Community edition is local-only and has no account or update surface.
+const COMMUNITY_EDITION=true;
+const sections=['general','performance',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about'];
 const defaultPerformanceSettings={fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',
   powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,
   displayPausePolicy:'per-display',algorithm:'grid'};
@@ -21,7 +23,7 @@ const text={
     supportCreate:'生成诊断报告',supportLogs:'打开日志文件夹',supportWorking:'正在生成诊断报告…',
     supportCopy:'复制诊断信息',supportCopying:'正在收集诊断信息…',supportCopied:'诊断信息已复制，可直接粘贴到评论区或聊天里。',
     supportChecks:'启动自检',supportChecking:'正在检查…',supportCheckOk:'正常',supportCheckProblem:'异常',supportCheckUnknown:'未知',supportFix:'建议：',
-    supportHelp:'解决方式请查看',supportDocument:'官方bug解决文档',
+    supportHelp:'遇到问题请到 GitHub 反馈',supportDocument:'打开 GitHub Issues',
     supportDone:'已保存到桌面：{file}，请把这个文件发给我们。',supportFailed:'生成失败：{error}',supportUnavailable:'当前无法生成诊断报告。',
     language:'语言',languageDescription:'选择 Lume 的显示语言。',
     interfaceScale:'界面缩放',interfaceScaleRatio:'缩放比例',
@@ -75,7 +77,7 @@ const text={
     supportCreate:'Create diagnostic report',supportLogs:'Open log folder',supportWorking:'Creating the diagnostic report…',
     supportCopy:'Copy diagnostic info',supportCopying:'Collecting diagnostic info…',supportCopied:'Diagnostic info copied. Paste it into a comment or chat.',
     supportChecks:'Startup self-check',supportChecking:'Checking…',supportCheckOk:'OK',supportCheckProblem:'Problem',supportCheckUnknown:'Unknown',supportFix:'Suggestion: ',
-    supportHelp:'For solutions, see',supportDocument:'Official bug troubleshooting guide',
+    supportHelp:'Found a problem? Report it on GitHub',supportDocument:'Open GitHub Issues',
     supportDone:'Saved to your desktop: {file}. Please send this file to us.',supportFailed:'Could not create the report: {error}',supportUnavailable:'The diagnostic report is not available right now.',
     language:'Language',languageDescription:'Choose the display language for Lume.',
     interfaceScale:'Interface scale',interfaceScaleRatio:'Scale',
@@ -182,8 +184,6 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <select data-setting="language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option></select></label>
     <div class="application-settings__field"><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="autostartLabel"></span>
     <input type="checkbox" role="switch" data-setting="autostart"></label></div>
-    <div class="application-settings__field"><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="updateReminders"></span>
-    <input type="checkbox" role="switch" data-setting="updateReminders"></label></div>
     <div class="application-settings__field" data-interface-scale-control>
     <div class="application-settings__label" data-settings-text="interfaceScale"></div>
     ${settingsRange('application-interface-scale','缩放比例',75,50,75,'%',true,'app-settings','interfaceScale')}</div>
@@ -210,7 +210,6 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <label class="application-settings__field"><span class="application-settings__label" data-settings-text="displayPausePolicy"></span><select data-performance-setting="displayPausePolicy"><option value="per-display" data-settings-text="perDisplay"></option><option value="all" data-settings-text="allDisplays"></option></select></label>
     <label class="application-settings__field"><span class="application-settings__label" data-settings-text="pauseAlgorithm"></span><select data-performance-setting="algorithm"><option value="foreground" data-settings-text="algorithmForeground"></option><option value="all" data-settings-text="algorithmAll"></option><option value="grid" data-settings-text="algorithmGrid"></option></select></label>
     </div></div>
-    <div class="application-settings__panel" data-settings-panel="user" hidden><div data-account-host></div></div>
     <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="support" hidden>
     <div class="application-settings__diagnostics-intro"><div class="application-settings__label" data-settings-text="support"></div>
     <p class="application-settings__description" data-settings-text="supportDescription"></p>
@@ -223,7 +222,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="supportChecks"></div>
     <div class="application-settings__diagnostics-evidence" data-support-checks></div></div>
     <p class="application-settings__support-help"><span data-settings-text="supportHelp"></span>
-    <a href="https://www.lumedesktop.com/bugs.html" target="_blank" rel="noopener" data-support-action="open-help" data-settings-text="supportDocument"></a></p></div>
+    <a href="https://github.com/RYANFFY/lume-glass-ui/issues" target="_blank" rel="noopener" data-support-action="open-help" data-settings-text="supportDocument"></a></p></div>
     <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="diagnostics" hidden>
     <div class="application-settings__diagnostics-intro"><div class="application-settings__label" data-settings-text="diagnostics"></div>
     <p class="application-settings__description" data-settings-text="diagnosticDescription"></p>
@@ -244,13 +243,14 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <div class="application-settings__panel application-settings__about" data-settings-panel="about" hidden>
     <div class="application-settings__brand"><div class="application-settings__logo">${LUME_LOGO}</div><div class="application-settings__brand-name">LumeDesktop</div>
     <div class="application-settings__version"><span data-settings-text="version"></span> 1.1.7</div>
-    <div class="application-settings__update-actions">${['checkUpdate','downloadUpdate','installUpdate'].map(action=>`<button type="button" data-settings-action="${action}">${action==='checkUpdate'?REFRESH_ICON:`<span class="application-settings__glyph" aria-hidden="true">${action==='downloadUpdate'?'&#xE896;':'&#xE74E;'}</span>`}<span data-settings-text="${action}"></span></button>`).join('')}</div>
-    <div data-update-status role="status" aria-live="polite"></div><progress data-update-progress max="100" hidden></progress></div>
+    <p class="application-settings__description">非官方社区版，基于 HloongDev 的 LumeDesktop 修改与优化，遵循 AGPL-3.0。社区版本地优先，不连接上游账号、壁纸、更新或消息服务。</p></div>
     <div class="application-settings__copyright">Copyright 2026 LumeDesktop · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="agreement"></button></div><div class="application-settings__legal-text" data-settings-legal-text hidden></div></div></div>
     <p class="application-settings__message" data-settings-message role="status" aria-live="polite"></p></section>`;
   host.replaceChildren(root);
   const $=selector=>root.querySelector(selector),panels=[...root.querySelectorAll('[data-settings-panel]')];
-  const account=mountAccount($('[data-account-host]'),{bridge,onBusyChange:onAccountBusyChange});
+  const account=COMMUNITY_EDITION
+    ? {setLanguage(){},requestSnapshot(){return true;},logout(){return true;},handleMessage(){return true;},dispose(){}}
+    : mountAccount($('[data-account-host]'),{bridge,onBusyChange:onAccountBusyChange});
   let state={revision:-1,language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:true,updateReminders:true,busy:false,error:'',update:{status:'idle',version:'',progress:0}};
   let confirmed={language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:true,updateReminders:true,interfaceScale:75};
   let section='general',pending=null,localError='',localNotice='',disposed=false,requested=false,
@@ -298,7 +298,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     folderError.textContent=state.dataDirectoryError ? (t[state.dataDirectoryError] || t.failure) : '';
     syncSettingsControlBusy($('[data-settings-action="chooseDataDirectory"]'),busy);
     syncSettingsControlBusy($('[data-settings-action="chooseWallpaperDirectory"]'),busy);
-    for(const key of ['language','autostart','updateReminders']) {
+    for(const key of ['language','autostart']) {
       const control=root.querySelector('[data-setting="'+key+'"]');
       if(key==='language')control.value=effective(key);
       else {control.checked=effective(key);control.setAttribute('aria-checked',String(effective(key)));}
@@ -312,18 +312,20 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
       } else control.value=value;
       syncSettingsControlBusy(control,busy);
     });
-    const u=state.update,updateBusy=busy || ['checking','downloading','installing'].includes(u.status);
-    for(const action of ['checkUpdate','downloadUpdate','installUpdate']) {
-      const button=$(`[data-settings-action="${action}"]`);
-      button.hidden=action==='downloadUpdate'?u.status!=='available':action==='installUpdate'?u.status!=='ready':false;
-      syncSettingsControlBusy(button,updateBusy);
+    if(!COMMUNITY_EDITION) {
+      const u=state.update,updateBusy=busy || ['checking','downloading','installing'].includes(u.status);
+      for(const action of ['checkUpdate','downloadUpdate','installUpdate']) {
+        const button=$(`[data-settings-action="${action}"]`);
+        button.hidden=action==='downloadUpdate'?u.status!=='available':action==='installUpdate'?u.status!=='ready':false;
+        syncSettingsControlBusy(button,updateBusy);
+      }
+      const status=$('[data-update-status]');
+      status.textContent=u.status==='idle'?'':`${t[u.status] || ''}${['available','ready'].includes(u.status)&&u.version?` ${u.version}`:''}${u.status==='downloading'?` ${u.progress}%`:''}`;
+      status.setAttribute('role',u.status==='error'?'alert':'status');
+      $('[data-update-progress]').hidden=u.status!=='downloading';
+      $('[data-update-progress]').value=u.progress;
+      $('[data-update-progress]').setAttribute('aria-label',t.downloading);
     }
-    const status=$('[data-update-status]');
-    status.textContent=u.status==='idle'?'':`${t[u.status] || ''}${['available','ready'].includes(u.status)&&u.version?` ${u.version}`:''}${u.status==='downloading'?` ${u.progress}%`:''}`;
-    status.setAttribute('role',u.status==='error'?'alert':'status');
-    $('[data-update-progress]').hidden=u.status!=='downloading';
-    $('[data-update-progress]').value=u.progress;
-    $('[data-update-progress]').setAttribute('aria-label',t.downloading);
     const error=localError || state.error,message=$('[data-settings-message]');
     const code=error.toLowerCase().replaceAll('_','-');
     const errorKey=errorKeys[code] || 'failure';
@@ -332,7 +334,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     message.setAttribute('role',error?'alert':'status');
     account.setLanguage(language);
     if(displayLanguage!==language) {displayLanguage=language;onLanguage(language);}
-    onUpdateChange({...u},updateBusy,effective('updateReminders'));
+    if(!COMMUNITY_EDITION)onUpdateChange({...state.update},busy,effective('updateReminders'));
     if (diagnostics) {
       const note=diagnostics.note();
       for (const key of ['summary']) {

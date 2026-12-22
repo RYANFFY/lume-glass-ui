@@ -206,7 +206,7 @@ const titlebar = mountTitlebar(
   document.querySelector("#titlebar"),
   bridge,
   notify,
-  { onSettings: showApplicationSettings, onLogout: () => applicationSettings.logout() },
+  { onSettings: showApplicationSettings, onLogout: () => applicationSettings.logout(), community: true },
 );
 const modal = createLumeModalController(document, {
   onLogin: () => showApplicationSettings("user"),
@@ -247,7 +247,7 @@ const applicationSettings = mountApplicationSettings(content, {
   },
 });
 function showApplicationSettings(section = "general") {
-  applicationSettingsSection = ["general", "performance", "user", "diagnostics", "support", "about"].includes(section) ? section : "general";
+  applicationSettingsSection = ["general", "performance", "diagnostics", "support", "about"].includes(section) ? section : "general";
   if (state.view === "applicationSettings") applicationSettings.show(applicationSettingsSection);
   else dispatch({ type: "navigate", view: "applicationSettings" });
 }
@@ -444,7 +444,7 @@ const carouselTimer = createVisibilityTimer(
   10000,
 );
 function preloadWallpaperAssets() {
-  wallpaperPreloader.warm([...wallpaperPreloadTargets(state),...wallpaperHomePreloadTargets(state)]);
+  // Community edition is local-only: never warm upstream wallpaper CDN assets.
 }
 function updateVisibility() {
   islandTools.setVisible(state.view==='dynamicIsland'&&tab==='tools'&&state.visible&&!document.hidden);
@@ -566,11 +566,7 @@ function continueWallpaperPreview() {
   playWallpaperPreviewAttempt(lease,media,source,candidate);
 }
 function ensureWallpaperCatalog() {
-  if (!["home","wallpaperOfficial","wallpaperDetail","search"].includes(state.view) || state.wallpaperCatalogRequested ||
-    ["loading","saving","unavailable"].includes(state.wallpaperStatus) || state.wallpaper.catalogStatus==="loading") return;
-  state=reduce(state,{type:"wallpaper-catalog-requested"});
-  if (state.wallpaper.catalogStatus==="idle" || state.wallpaper.catalogStatus==="failed") requestWallpaper("refresh");
-  else if (state.wallpaper.catalogError==="WALLPAPER_CATALOG_CACHED") requestWallpaper("refreshVideos");
+  // Community edition never requests the upstream wallpaper catalog.
 }
 function syncWallpaperStats() {
   const id=state.view==="wallpaperDetail" ? selectedWallpaper(state)?.officialId || "" : "";

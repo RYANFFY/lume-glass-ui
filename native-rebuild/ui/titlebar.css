@@ -246,3 +246,8 @@
     transition: none;
   }
 }
+
+/* Community edition has no Lume account surface. */
+[data-lume-shared-titlebar].lume-titlebar--community .lume-titlebar__account {
+  display: none !important;
+}

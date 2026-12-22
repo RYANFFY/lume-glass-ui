@@ -26,6 +26,9 @@ struct InternetHandle {
 };
 
 std::optional<std::string> FetchFeed() {
+    // Community edition is local-only: remote island messages are disabled.
+    return {};
+#if 0
     InternetHandle session(WinHttpOpen(L"Lume/1.1.7 (Island messages)",
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session.value) return {};
@@ -63,6 +66,7 @@ std::optional<std::string> FetchFeed() {
         body.append(buffer.data(), received);
     }
     return body;
+#endif
 }
 }
 

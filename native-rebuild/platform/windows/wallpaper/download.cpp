@@ -707,6 +707,10 @@ ProtectedWriterFactory MakeProtectedWriterFactory(const std::string& libraryRoot
 
 lume::wallpaper::CatalogResult FetchCatalog(const std::atomic<bool>& cancel, const CatalogFetchOptions& options,
     const VideoCatalogReady& videosReady) noexcept {
+    // Community edition is local-only: never contact the upstream wallpaper catalog.
+    (void)cancel; (void)options; (void)videosReady;
+    return {{}, "LOCAL_ONLY"};
+#if 0
     try {
         lume::wallpaper::CatalogResult combined;
         std::set<std::string> seen;
@@ -771,10 +775,15 @@ lume::wallpaper::CatalogResult FetchCatalog(const std::atomic<bool>& cancel, con
         }
         return combined;
     } catch (...) { return {{}, "WALLPAPER_CATALOG_FETCH"}; }
+#endif
 }
 
 DownloadResult Download(const lume::wallpaper::CatalogItem& item, const std::string& destination,
     const std::atomic<bool>& cancel, const ProgressCallback& progress, const DownloadOptions& options) noexcept {
+    // Community edition is local-only: never download upstream wallpaper media.
+    (void)item; (void)destination; (void)cancel; (void)progress; (void)options;
+    return {false, false, {}, "LOCAL_ONLY", 0};
+#if 0
     fs::path staging;
     // Declared before the writer's scope so every return/exception closes the
     // exclusive encrypted file before attempting to remove its staging entry.
@@ -889,5 +898,6 @@ DownloadResult Download(const lume::wallpaper::CatalogItem& item, const std::str
         if (!transfer.ok && transfer.error.empty()) transfer.error = error.empty() ? "WALLPAPER_PROTECTION_CREATE" : error;
         return {false, cancel.load(), {}, cancel.load() ? "WALLPAPER_CANCELLED" : transfer.error, received};
     } catch (...) { cleanup(); return {false, cancel.load(), {}, "WALLPAPER_DOWNLOAD_FAILED", 0}; }
+#endif
 }
 } // namespace lume::platform::windows::wallpaper

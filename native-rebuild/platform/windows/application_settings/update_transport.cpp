@@ -100,6 +100,9 @@ public:
     ManifestResponse Fetch(const Cancellation& cancellation) override {
         if (cancellation.cancelled) return {{}, "update-cancelled"};
         if (verification_) return {{}, "update-verification"};
+        // Community edition is local-only: updates are never fetched.
+        return {{}, "update-disabled"};
+#if 0
         try {
             const auto deadline = Clock::now() + std::chrono::seconds(15);
             InternetHandle session(WinHttpOpen(L"LumeNative/1.1.7", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
@@ -155,6 +158,7 @@ public:
             if (hasLength && expected != body.size()) return {{}, "update-response"};
             return {std::move(body), {}};
         } catch (...) { return {{}, "update-network"}; }
+#endif
     }
 private:
     bool verification_ = false;
@@ -226,6 +230,10 @@ public:
     PreparedUpdate Download(const ManifestResult& release, const Cancellation& cancel,
                             const std::function<void(int)>& progress) override {
         if (verification_) return {{}, "update-verification"};
+        // Community edition is local-only: update packages are never downloaded.
+        (void)release; (void)cancel; (void)progress;
+        return {{}, "update-disabled"};
+#if 0
         if (release.update.status != "available" || !release.error.empty() ||
             !IsOfficialUpdateUrl(release.installer.url) || release.installer.sha256.size() != 64 ||
             release.installer.size < 2 || release.installer.size > 1073741824) return {{}, "update-manifest"};
@@ -307,9 +315,14 @@ public:
                 return {{}, "update-cache"};
             return {prepared_.wstring(), {}};
         } catch (...) { return {{}, "update-cache"}; }
+#endif
     }
     std::string Launch(const PreparedUpdate& update, const ManifestResult& release, const std::wstring& installDirectory) override {
         if (verification_) return "update-verification";
+        // Community edition is local-only: no updater is ever launched.
+        (void)update; (void)release; (void)installDirectory;
+        return "update-disabled";
+#if 0
         if (!update.error.empty() || prepared_.empty() || update.path != prepared_.wstring() ||
             installDirectory.empty() || installDirectory.find(L'"') != std::wstring::npos ||
             !std::filesystem::path(installDirectory).is_absolute()) return "update-installer";
@@ -330,6 +343,7 @@ public:
         // The running installer owns the cache lifetime until installation finishes.
         directory_.clear(); prepared_.clear();
         return {};
+#endif
     }
 };
 }
