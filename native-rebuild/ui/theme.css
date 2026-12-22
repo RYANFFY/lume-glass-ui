@@ -2534,3 +2534,42 @@
     padding-top: clamp(46px, 5.2vh, 64px);
   }
 }
+
+/* Settings chrome: the rail owns the left title-strip hit area, while the
+   right title-strip remains reserved for window controls. Reset actions move
+   down into the content header so neither set can ever occupy the same box. */
+:root[data-ui-theme] .settings--sidebar .settings-side-nav {
+  position: relative;
+  z-index: 10001;
+}
+
+:root[data-ui-theme] .settings-side-nav__back {
+  top: 0;
+  left: 0;
+  width: 46px;
+  height: 35px;
+  z-index: 10002;
+  border-radius: 0;
+  pointer-events: auto;
+}
+
+:root[data-ui-theme] .settings-side-nav__back:is(:hover, :focus-visible) {
+  color: var(--lg-text);
+  background: var(--lg-control);
+}
+
+:root[data-ui-theme] .settings--sidebar:not(.settings--island) .settings-body .settings-reset-card {
+  top: clamp(46px, 5.2vh, 64px);
+  right: clamp(28px, 3vw, 52px);
+}
+
+@media (max-width: 820px) {
+  :root[data-ui-theme] .settings-side-nav__back {
+    left: 0;
+  }
+
+  :root[data-ui-theme] .settings--sidebar:not(.settings--island) .settings-body .settings-reset-card {
+    top: clamp(46px, 5.2vh, 64px);
+    right: 18px;
+  }
+}
