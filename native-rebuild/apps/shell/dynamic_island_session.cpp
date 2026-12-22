@@ -1410,7 +1410,7 @@ bool DynamicIslandSession::ShowUpdateNotice(const std::string& version) {
     const auto displayVersion = lume::text::Wide(version);
     if (displayVersion.empty()) return false;
     IslandNotification notice{"update-" + version,
-        impl_->english ? L"LumeDesktop update available" : L"LumeDesktop 有新版本",
+        impl_->english ? L"Sora update available" : L"Sora 有新版本",
         impl_->english ? L"Version " + displayVersion + L" · Click for details" : L"版本 " + displayVersion + L" · 点击查看更新",
         impl_->options.openUpdateSettings, "update", "lume-update"};
     // The scheduling ledger counts only a popup actually shown. If the island

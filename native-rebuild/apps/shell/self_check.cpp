@@ -252,7 +252,7 @@ SelfCheck Taskbar(const fs::path& install, bool transparency = true) {
         for (const auto& item : problems) check.detail += (check.detail.empty() ? "" : "；") + item;
         if (!unknownFramework.empty()) check.detail += (check.detail.empty() ? "" : "；") + unknownFramework;
         if (missingFramework || !unknownFramework.empty())
-            check.fix += "请重新启用透明任务栏，Lume 会自动补齐所需框架；若仍失败，请导出诊断报告。";
+            check.fix += "请重新启用透明任务栏，Sora 会自动补齐所需框架；若仍失败，请导出诊断报告。";
         if (!found.empty())
             check.fix += "同时只能有一个程序修改任务栏：退出上面列出的程序（或其开机启动）后，重新打开透明任务栏。";
         if (missingCore)

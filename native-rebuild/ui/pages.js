@@ -38,7 +38,7 @@ export function rememberedHomeSlide(state){
 }
 export function toolbar(active, query = "", kind = "video") {
   // Community edition: desktop beautification is the only top-level surface.
-  return `<div class="ModuleToolbar ModuleToolbar--single"><div class="toolbar-side left"></div><nav class="HomeModuleTabs" aria-label="${t("模块导航","Module navigation")}"><span class="HomeModuleHighlight" style="transform:translateX(0)"></span><span class="module-tab active" aria-current="page">${t("桌面美化","Desktop styles")}</span></nav><div class="toolbar-side right"></div></div>`;
+  return `<div class="ModuleToolbar ModuleToolbar--single"><div class="ModuleToolbar__brand"><img src="assets/sora/sora-icon-128.png" alt="" aria-hidden="true"><span>Sora</span></div><div class="toolbar-side left"></div><nav class="HomeModuleTabs" aria-label="${t("模块导航","Module navigation")}"><span class="HomeModuleHighlight" style="transform:translateX(0)"></span><span class="module-tab active" aria-current="page">${t("桌面美化","Desktop styles")}</span></nav><div class="toolbar-side right"></div></div>`;
 }
 export function searchBox(query = "") {
   const label=t("搜索壁纸、桌面美化、模块","Search wallpapers, desktop styles, and mods");
@@ -328,7 +328,7 @@ function wallpaperDetailControls(state) {
   const engagement=selectedWallpaperEngagement(state,item);
   const liked=engagement?.status==="ready" && !engagement.error && engagement.liked;
   const likeTitle=engagement?.canLike ? liked?t("取消喜欢","Unlike"):t("喜欢","Like") :
-    state.wallpaperAccount.status!=="signed-in" ? t("登录 Lume 后可喜欢壁纸","Sign in to Lume to like wallpapers") :
+    state.wallpaperAccount.status!=="signed-in" ? t("登录 Sora 后可喜欢壁纸","Sign in to Sora to like wallpapers") :
     t("喜欢状态暂不可用","Like status is unavailable");
   const settingsOpen=state.wallpaperPanel==="settings";
   const applied=state.wallpaper.displays.some(display=>wallpaperDisplayApplied(display,item));

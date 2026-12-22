@@ -681,7 +681,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         if (FAILED(hr)) { Fail(L"无法监听页面加载", hr); return; } completedRegistered = true;
         Layout(); controller->put_IsVisible(TRUE);
         hr = view->Navigate(kPageUrl);
-        if (FAILED(hr)) Fail(L"无法打开 Lume 页面", hr);
+        if (FAILED(hr)) Fail(L"无法打开 Sora 页面", hr);
     }
     void Initialize() {
         const auto directory = ExecutableDirectory();
@@ -706,7 +706,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
                 <<" damaged="<<integrity.damaged<<'\n';
             const auto description=L"界面文件损坏或缺失："+integrity.failedFile;
             Fail(description.c_str(),HRESULT_FROM_WIN32(ERROR_CRC),
-                L"自动恢复未完成，请使用同版本或更新的 Lume 安装包覆盖安装。账户、设置和壁纸数据可保留。");return;
+                L"自动恢复未完成，请使用同版本或更新的 Sora 安装包覆盖安装。账户、设置和壁纸数据可保留。");return;
         }
         uiDirectory=integrity.directory;
         Startup(integrity.recovered?"ui-recovered":"ui-verified");
@@ -915,7 +915,7 @@ int WebViewPageWindow::Run(HINSTANCE instance,CommandHandler handler,bool verifi
     state_->referenceHeight=static_cast<int>(std::lround(bounds.height*scale));
     state_->referenceDpi=static_cast<int>(openDpi);
     const auto scaled=ui::ScaleManagerWindowBounds({0,0,state_->referenceWidth,state_->referenceHeight},interfaceScale_);
-    HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW, kClassName, L"Lume", WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,
+    HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW, kClassName, L"Sora", WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,
         area.left + static_cast<int>(std::lround(bounds.x*scale)), area.top + static_cast<int>(std::lround(bounds.y*scale)),
         scaled.width,scaled.height,nullptr,nullptr,instance,state_.get());
     if (!hwnd) { state_.reset(); CoUninitialize(); return 1; }

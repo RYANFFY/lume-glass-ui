@@ -25,10 +25,10 @@ test('installer and package outputs cannot overwrite the accepted old installer'
   assert.equal(installer.match(/^AppVersion=([\d.]+)/m)?.[1], version);
   assert.equal(installer.match(/^VersionInfoVersion=([\d.]+)/m)?.[1], version);
   assert.equal(installer.match(/^VersionInfoProductVersion=([\d.]+)/m)?.[1], version);
-  assert.ok(installer.includes(`"LumeSetup-${version}"`));
+  assert.ok(installer.includes(`"SoraSetup-${version}"`));
   const script = read('tests/scripts/package-original-pages.ps1');
-  assert.ok(script.includes(`$outputName = 'LumeSetup-${version}.exe'`));
-  assert.ok(script.includes(`previous-LumeSetup-${version}.exe`));
+  assert.ok(script.includes(`$outputName = 'SoraSetup-${version}.exe'`));
+  assert.ok(script.includes(`previous-SoraSetup-${version}.exe`));
   assert.doesNotMatch(script, /LumeSetup-1\.0\.2\.1/);
 });
 
@@ -47,7 +47,7 @@ test('settings, preview and HTTP client identities use the new release', () => {
     assert.doesNotMatch(source, /1\.0\.2\.1/, relative);
   }
   const acceptanceTitle = read('packaging/AcceptanceNotes-seven-features.txt').split(/\r?\n/, 1)[0];
-  assert.ok(acceptanceTitle.startsWith(`Lume ${version} - `));
+  assert.ok(acceptanceTitle.startsWith(`Sora ${version} - `));
 });
 
 test('protected playback audit stays inside the new workspace', () => {

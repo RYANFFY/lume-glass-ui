@@ -5,7 +5,7 @@
 #error OutputDir must be supplied by package-original-pages.ps1
 #endif
 #ifndef OutputBaseFilename
-#define OutputBaseFilename "LumeSetup-1.1.7"
+#define OutputBaseFilename "SoraSetup-1.1.7"
 #endif
 #ifndef IconFile
 #error IconFile must be supplied by package-original-pages.ps1
@@ -36,18 +36,18 @@ SignedUninstaller=yes
 SignedUninstallerDir={#SignedUninstallerDirectory}
 SignToolRetryCount=1
 #endif
-AppId={{8B29B016-65A4-4F35-8F0A-F6D7B9C10101}
-AppName=Lume
+AppId={{C5E3E6B8-2C6D-4E6F-9C8B-6D5A5D1C0F27}
+AppName=Sora
 AppVersion=1.1.7
-AppPublisher=Lume
-AppPublisherURL=https://github.com/RYANFFY/lume-glass-ui
-AppSupportURL=https://github.com/RYANFFY/lume-glass-ui/issues
-AppUpdatesURL=https://github.com/RYANFFY/lume-glass-ui
-DefaultDirName=D:\lume
+AppPublisher=RYANFFY
+AppPublisherURL=https://github.com/RYANFFY/sora-desktop
+AppSupportURL=https://github.com/RYANFFY/sora-desktop/issues
+AppUpdatesURL=https://github.com/RYANFFY/sora-desktop
+DefaultDirName=D:\Sora
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
 UninstallLogMode=overwrite
-DefaultGroupName=Lume
+DefaultGroupName=Sora
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
@@ -75,9 +75,9 @@ RestartApplications=no
 LanguageDetectionMethod=uilanguage
 ShowLanguageDialog=yes
 VersionInfoVersion=1.1.7
-VersionInfoCompany=Lume
-VersionInfoDescription=Lume Setup
-VersionInfoProductName=Lume
+VersionInfoCompany=RYANFFY
+VersionInfoDescription=Sora Setup
+VersionInfoProductName=Sora
 VersionInfoProductVersion=1.1.7
 
 [Languages]
@@ -157,8 +157,8 @@ Root: HKLM; Subkey: "Software\Classes\lume\shell\open\command"; ValueType: strin
 Type: files; Name: "{app}\LumeMinimizeHook*.dll.*.old"
 
 [Icons]
-Name: "{group}\Lume"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; IconFilename: "{app}\LumeShell.exe"
-Name: "{autodesktop}\Lume"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; IconFilename: "{app}\LumeShell.exe"; Tasks: desktopicon
+Name: "{group}\Sora"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; IconFilename: "{app}\LumeShell.exe"
+Name: "{autodesktop}\Sora"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; IconFilename: "{app}\LumeShell.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\LumeShell.exe"; Description: "运行 Lume"; Flags: postinstall nowait skipifsilent; Check: IsVerifiedLumeStart

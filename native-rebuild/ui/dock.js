@@ -9,7 +9,7 @@ import {shortcutFromEvent,shortcutLabel,validRadialShortcut} from './radial.js';
 const systemTrayAvailable=true;
 
 const materials=()=>[['liquid-glass',t('液态玻璃','Liquid glass')],['frosted-glass',t('磨砂玻璃','Frosted glass')],['acrylic',t('亚克力材质','Acrylic')],['none',t('无材质','No material')]];
-const iconThemes=()=>[['glyph',t('简约｜九宫格','Minimal grid')],['lume',t('Lume 原版','Lume original')]];
+const iconThemes=()=>[['glyph',t('简约｜九宫格','Minimal grid')],['lume',t('经典原版','Classic original')]];
 export const dockAnimationDurationDefault=400;
 export const dockReflectionDefaults={reflectionRatio:50,reflectionTransparency:50};
 export const dockHoverDefaults={hoverMagnification:150,hoverRange:280};
@@ -352,7 +352,7 @@ export function dockPage(state,tab='dock') {
     `<div class="setting-row">${rangeControl('dock-running-indicator-offset',t('指示器下移','Indicator offset'),state.dock.runningIndicatorOffset??dockIndicatorDefaults.runningIndicatorOffset,0,12,' px',disabled||!(state.dock.showRunningIndicator??true))}</div>`,t('运行指示器','Running indicator'))+`</div>`+
     `<div id="dock-setting-interaction">`+settingsGroup(`<div class="setting-row"><label>${t('双击启动应用','Double-click to launch')}</label>${toggle(state.dock.doubleClickLaunch??false,t('双击启动应用','Double-click to launch'),'dock-double-click-launch',disabled)}</div>`+
     `<div class="setting-row"><label>${t('完整 Windows 右键菜单','Full Windows context menu')}</label>${toggle(state.dock.fullContextMenu??false,t('完整 Windows 右键菜单','Full Windows context menu'),'dock-full-context-menu',disabled)}</div>`+
-    `<p class="island-display__hint">${t('关闭时使用 Lume 自绘菜单；开启后显示打开、复制、属性及第三方资源管理器扩展。','Off uses Lume’s own menu; on shows Open, Copy, Properties and third-party Explorer extensions.')}</p>`,t('操作','Interaction'))+`</div>`+
+    `<p class="island-display__hint">${t('关闭时使用 Sora 自绘菜单；开启后显示打开、复制、属性及第三方资源管理器扩展。','Off uses Sora’s own menu; on shows Open, Copy, Properties and third-party Explorer extensions.')}</p>`,t('操作','Interaction'))+`</div>`+
     `<div id="dock-setting-performance">`+settingsGroup(`<div class="setting-row dock-material-row"><span class="setting-row__label" id="dock-performance-label">${t('性能模式','Performance mode')}</span><div class="island-appearance__segments" id="dock-performance-mode" role="group" aria-labelledby="dock-performance-label">${[['quality',t('画质优先','Quality')],['balanced',t('智能调节','Balanced')],['power-saving',t('省电流畅','Power saving')]].map(([value,label])=>
       `<button type="button" data-dock-performance="${value}" aria-pressed="${(state.dock.performanceMode??dockPerformanceModeDefault)===value}" ${disabled?'disabled':''}>${label}</button>`).join('')}</div></div>`+
     `<p class="island-display__hint">${t('智能调节会在电池供电、节能模式、远程桌面或全屏应用时暂停悬停放大与图标倒影，并减少 Dock 动效。','Balanced pauses hover magnification and icon reflections and reduces Dock motion on battery, Energy Saver, Remote Desktop or full-screen apps.')}</p>`,t('性能','Performance'))+`</div>`+
