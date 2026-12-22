@@ -2689,3 +2689,71 @@
     padding-top: 152px;
   }
 }
+
+/* One UI family across the shell, titles, menus and form controls. Icons keep
+   their dedicated icon fonts; only human-readable interface text is unified. */
+:root[data-ui-theme] {
+  --lg-ui-font: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+}
+
+:root[data-ui-theme],
+:root[data-ui-theme] body,
+:root[data-ui-theme] #app,
+:root[data-ui-theme] :is(button, input, select, textarea),
+:root[data-ui-theme] [data-lume-shared-titlebar],
+:root[data-ui-theme] [data-lume-shared-titlebar] .lume-titlebar__button,
+:root[data-ui-theme] .settings-side-nav__back,
+:root[data-ui-theme] :is(
+  .lume-modal,
+  .wallpaper-detail-bar,
+  .settings-choice-popup,
+  .setting-select-options,
+  .wallpaper-select-menu,
+  .lume-titlebar__account-menu,
+  .cc-menu,
+  .HomeHoverOverlay .HoverTitle,
+  .settings-side-nav__title,
+  .settings-component-title,
+  .application-settings__content > h2,
+  .application-settings__brand-name,
+  .island-countdown-preview__number,
+  .island-countdown-preview__days strong
+) {
+  font-family: var(--lg-ui-font) !important;
+}
+
+:root[data-ui-theme] .ModuleToolbar::before {
+  font-family: var(--lg-ui-font) !important;
+}
+
+/* Choice groups keep their labels clear of the glass border. Four-way
+   material choices use a 2x2 grid instead of forcing five Chinese characters
+   into a narrow sidebar segment. */
+:root[data-ui-theme] .island-appearance__segments {
+  gap: 4px;
+  padding: 4px;
+}
+
+:root[data-ui-theme] .island-appearance__segments button {
+  min-height: 32px;
+  padding: 5px 10px;
+  line-height: 1.35;
+}
+
+:root[data-ui-theme] .island-appearance__segments[aria-labelledby="island-material-label"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+:root[data-ui-theme] .island-appearance__segments[aria-labelledby="island-material-label"] button {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+}
+
+/* Direct setting rows are standalone glass panels. Their labels must keep
+   the same inset as grouped rows instead of sitting on the rounded border. */
+:root[data-ui-theme] .settings--sidebar:not(.settings--island) .settings-body > .setting-row {
+  padding: 12px var(--row-pad, 22px);
+}
