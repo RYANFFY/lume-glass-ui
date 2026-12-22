@@ -7,13 +7,14 @@ inline constexpr UINT LumeMaterialStatusChangedMessage=WM_APP+0x5a0;
 // Versioned C ABI: no CRT objects, allocation ownership, or C++ types cross DLLs.
 // Calls on a handle must be serialized by its window's UI thread.
 struct LumeMaterialPanel { float x,y,width,height,radius; };
+inline constexpr uint32_t LumeMaterialMaxPanels=24;
 // One sampled state of a V7 timeline; fields as in LumeMaterialParameters (DIP).
 struct LumeMaterialKeyframe {
     float lensX,lensY,lensWidth,lensHeight;
     float contentX,contentY,contentWidth,contentHeight;
     float opacity,cornerRadius;
     uint32_t panelCount;
-    LumeMaterialPanel panels[8];
+    LumeMaterialPanel panels[LumeMaterialMaxPanels];
     // Opacity of the content layer on its own (net, not on top of `opacity`),
     // so content can fade in after the glass and out before it.
     float contentOpacity;
@@ -30,7 +31,7 @@ struct LumeMaterialParameters {
     uint32_t pressed,reducedMotion;
     float contactX,contactY;
     uint32_t panelCount;
-    LumeMaterialPanel panels[8];
+    LumeMaterialPanel panels[LumeMaterialMaxPanels];
     float cornerRadius; // DIP; zero retains the original material radius.
     HWND sceneAnchor; // Optional source-stack anchor; null samples below owner.
     uint32_t bottomInset; // DIP below the glass body; foreground HWND is unchanged.

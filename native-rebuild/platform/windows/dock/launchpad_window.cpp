@@ -543,7 +543,7 @@ struct LaunchpadWindow::Impl {
     bool ghostPlaced = false;
     WidgetMaterialRuntime material;
     LumeMaterialParameters lastMaterial{};
-    LumeMaterialPanel flatPanels[8]{};
+    LumeMaterialPanel flatPanels[LumeMaterialMaxPanels]{};
     unsigned flatPanelCount = 0;
     // The staged open or close as a timeline the glass follows by display time
     // (see LumeMaterialParameters::timeline): the springs are closed-form, so
@@ -1744,7 +1744,7 @@ struct LaunchpadWindow::Impl {
             // A collection tile uses the same frosted panel material as the
             // search field and add button, instead of a plain canvas fill.
             const auto appendCollections = [&](const std::vector<dock::Entry>& entries, std::size_t begin, std::size_t end) {
-                for (std::size_t i = begin; i < end && flatPanelCount < 8; ++i) {
+                for (std::size_t i = begin; i < end && flatPanelCount < LumeMaterialMaxPanels; ++i) {
                     if (!entries[i].collection) continue;
                     const auto cell = Cell(panels, static_cast<int>(i - begin));
                     const float base = IconSide(cell);
@@ -1768,7 +1768,7 @@ struct LaunchpadWindow::Impl {
         // panels when a collection closes; changing the array length forced the
         // glass worker to rebuild its per-panel state on the last transition
         // frame, which showed up as a short material stall before it recovered.
-        p.panelCount = 8;
+        p.panelCount = LumeMaterialMaxPanels;
         for (unsigned i = 0; i < p.panelCount; ++i) {
             const auto& r = flatPanels[i];
             p.panels[i] = {offsetX + r.x * s, offsetY + r.y * s, r.width * s, r.height * s, r.radius < 0 ? r.radius : r.radius * s};
@@ -1801,7 +1801,7 @@ struct LaunchpadWindow::Impl {
                 p.opacity = k.opacity;
                 p.cornerRadius = k.cornerRadius;
                 p.panelCount = k.panelCount;
-                std::copy(k.panels, k.panels + 8, p.panels);
+                std::copy(k.panels, k.panels + LumeMaterialMaxPanels, p.panels);
                 p.timeline = timeline.data();
                 p.timelineCount = static_cast<std::uint32_t>(timeline.size());
                 p.timelineStepMs = TimelineStepMs;

@@ -1058,6 +1058,9 @@ bool InitializeAndRun(GlassInstance* glass) {
           for (uint32_t i = 0; i < a.panelCount && i < b.panelCount; ++i) {
             const auto& p = a.panels[i];
             const auto& q = b.panels[i];
+            if (p.width <= 0.f || p.height <= 0.f) {
+              if (q.width <= 0.f || q.height <= 0.f) continue;
+            }
             glass->panels.push_back({mix(p.x, q.x), mix(p.y, q.y), mix(p.width, q.width), mix(p.height, q.height),
                 p.radius < 0 ? p.radius : mix(p.radius, q.radius)});
           }
@@ -1623,7 +1626,7 @@ bool Valid(const LumeMaterialParameters* p) {
               p->size==LumeMaterialParametersV5Size || p->size==LumeMaterialParametersV6Size ||
               p->size==((LumeMaterialParametersV6Size+7)&~7u) || p->size==LumeMaterialParametersV7Size ||
               p->size==LumeMaterialParametersV8Size || p->size==sizeof(*p))
-      && p->owner && IsWindow(p->owner) && p->opticalProfile<=6 && p->panelCount<=8
+      && p->owner && IsWindow(p->owner) && p->opticalProfile<=6 && p->panelCount<=LumeMaterialMaxPanels
       && (p->size==LumeMaterialParametersV1Size || (std::isfinite(p->cornerRadius) && p->cornerRadius>=0))
       && (p->size<LumeMaterialParametersV3Size || !p->sceneAnchor || IsWindow(p->sceneAnchor))
       && (p->size<LumeMaterialParametersV4Size || p->bottomInset<=4096)
@@ -1689,7 +1692,7 @@ void Configure(GlassInstance& g,const LumeMaterialParameters& p) {
        if(v8&&p.islandShapeTimeline)
          g.islandShapeTimeline.assign(p.islandShapeTimeline,p.islandShapeTimeline+p.timelineCount);
        else g.islandShapeTimeline.assign(p.timelineCount,v8?p.islandShape:1.f);
-       for(auto& frame:g.timeline)frame.panelCount=(std::min)(frame.panelCount,8u);
+       for(auto& frame:g.timeline)frame.panelCount=(std::min)(frame.panelCount,LumeMaterialMaxPanels);
        g.timelineStep=p.timelineStepMs;g.timelineStart=p.timelineStart;
        if(p.lensOverride==2)AnchorStage(g);
        // The worker can place the lens before it next samples the timeline.
@@ -1703,7 +1706,7 @@ void Configure(GlassInstance& g,const LumeMaterialParameters& p) {
        g.islandShape=g.islandShapeTimeline.front();
        std::lock_guard<std::mutex> panelsLock(g.discsMutex);
        g.panels.clear();
-       for(uint32_t i=0;i<first.panelCount;++i){const auto& r=first.panels[i];g.panels.push_back({r.x,r.y,r.width,r.height,r.radius});}
+    for(uint32_t i=0;i<first.panelCount;++i){const auto& r=first.panels[i];if(r.width>0.f&&r.height>0.f)g.panels.push_back({r.x,r.y,r.width,r.height,r.radius});}
      }
    }else{g.timeline.clear();g.islandShapeTimeline.clear();g.timelineStart=0;}
    g.anchored=v7&&p.lensOverride==2&&!g.timeline.empty();}
@@ -1711,7 +1714,7 @@ void Configure(GlassInstance& g,const LumeMaterialParameters& p) {
    g.interactionInput.pressed=p.pressed!=0;g.interactionInput.reducedMotion=p.reducedMotion!=0;
    g.interactionInput.x=p.contactX;g.interactionInput.y=p.contactY;}
   if(!timed){std::lock_guard<std::mutex> lock(g.discsMutex);g.panels.clear();
-   for(uint32_t i=0;i<p.panelCount;++i){const auto& r=p.panels[i];g.panels.push_back({r.x,r.y,r.width,r.height,r.radius});}}
+    for(uint32_t i=0;i<p.panelCount;++i){const auto& r=p.panels[i];if(r.width>0.f&&r.height>0.f)g.panels.push_back({r.x,r.y,r.width,r.height,r.radius});}}
   ++g.revision;g.wake->Notify();
 }
 // The DLL can stay loaded while the last material worker closes and another
