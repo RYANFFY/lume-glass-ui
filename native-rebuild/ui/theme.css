@@ -2198,3 +2198,339 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Full-canvas composition
+   Navigation now owns a complete frosted rail instead of floating in a corner.
+   The window controls stay in the title strip, with no control placed beneath
+   or beside the search field. Narrow windows fall back to a dedicated top bar.
+   -------------------------------------------------------------------------- */
+:root[data-ui-theme] {
+  --lg-rail: 248px;
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) {
+  --lg-rail: 248px;
+}
+
+:root[data-ui-theme] .HomeRoot,
+:root[data-ui-theme] .ExperienceRoot {
+  min-width: 0;
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar {
+  position: absolute;
+  z-index: 8;
+  inset: 0 auto 0 0;
+  width: var(--lg-rail);
+  height: auto;
+  padding: 64px 18px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  border: 0;
+  border-right: 1px solid var(--lg-line-strong);
+  border-radius: 0;
+  color: var(--lg-text);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015) 42%, rgba(0, 0, 0, 0.055)),
+    var(--lg-surface-strong);
+  box-shadow:
+    inset -1px 0 0 var(--lg-inner-dark),
+    inset 0 1px 0 var(--lg-highlight),
+    18px 0 44px rgba(0, 0, 0, 0.13);
+  backdrop-filter: blur(32px) saturate(1.28);
+  -webkit-backdrop-filter: blur(32px) saturate(1.28);
+  pointer-events: auto;
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar::before {
+  content: "Lume";
+  order: 0;
+  display: block;
+  margin: 2px 10px 28px;
+  color: var(--lg-text);
+  font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-size: 31px;
+  font-weight: 720;
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+  text-shadow: 0 1px 0 var(--lg-highlight);
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar .toolbar-side.left {
+  order: 1;
+  width: 100%;
+  margin: 0 0 12px;
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar .toolbar-side.left:empty {
+  display: none;
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) .HomeModuleTabs {
+  order: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: 0 0 auto;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  gap: 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) .HomeModuleTabs .module-tab,
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) .HomeRoot .HomeModuleTabs .module-tab {
+  flex: none;
+  width: 100%;
+  height: 46px;
+  min-width: 0;
+  padding: 0 16px;
+  justify-content: flex-start;
+  border-radius: 12px;
+  color: var(--lg-muted);
+  background: transparent;
+  font-size: 14px;
+  font-weight: 620;
+  line-height: 1;
+  text-align: left;
+  white-space: nowrap;
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) .HomeModuleTabs .module-tab:is(:hover, .active),
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) .HomeRoot .HomeModuleTabs .module-tab:is(:hover, .active) {
+  color: var(--lg-text);
+  background: transparent;
+}
+
+:root[data-ui-theme] .HomeModuleHighlight {
+  display: none !important;
+}
+
+:root[data-ui-theme] .HomeModuleTabs > [data-lume-motion-indicator] {
+  border: 1px solid color-mix(in srgb, var(--lg-accent) 34%, var(--lg-line)) !important;
+  border-radius: 12px !important;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--lg-accent) 20%, rgba(255, 255, 255, 0.075)), rgba(255, 255, 255, 0.025)),
+    var(--lg-surface) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
+    0 7px 18px rgba(0, 0, 0, 0.13) !important;
+  backdrop-filter: blur(17px) saturate(1.32);
+  -webkit-backdrop-filter: blur(17px) saturate(1.32);
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar .toolbar-side.right {
+  order: 3;
+  width: 100%;
+  margin-top: auto;
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar .ModuleSearch {
+  height: 44px;
+  border-radius: 12px;
+  color: var(--lg-muted);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.025)),
+    var(--lg-control);
+  border-color: var(--lg-line);
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar .SearchInput {
+  color: var(--lg-text);
+}
+
+:root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar .SearchInput::placeholder {
+  color: var(--lg-dim);
+}
+
+/* Main pages start after the rail; every surface uses the remaining width. */
+:root[data-ui-theme] .ExperienceRoot {
+  padding: clamp(50px, 5.2vh, 64px) clamp(24px, 3.2vw, 52px) clamp(10px, 1.4vh, 18px)
+    calc(var(--lg-rail) + clamp(24px, 3.2vw, 52px));
+}
+
+:root[data-ui-theme] .ExperienceRoot :is(.DesktopBeautyLayout, .WallpaperLibraryLayout, .SearchResultsLayout) {
+  min-width: 0;
+  padding: 0 0 22px;
+}
+
+:root[data-ui-theme] .ExperienceRoot .DesktopBeautyLayout {
+  height: 100%;
+}
+
+:root[data-ui-theme] .ExperienceRoot .CardGrid {
+  padding-right: 4px;
+}
+
+:root[data-ui-theme] .HomeHoverOverlay {
+  left: calc(var(--lg-rail) + clamp(36px, 4vw, 64px));
+  bottom: clamp(64px, 9vh, 96px);
+  width: min(720px, calc(100% - var(--lg-rail) - 150px));
+}
+
+:root[data-ui-theme] .HomeHoverOverlay .HoverTitle {
+  font-size: clamp(44px, 5vw, 76px);
+  line-height: 1;
+}
+
+:root[data-ui-theme] .home-arrow {
+  width: 50px;
+  height: 50px;
+  border-radius: 16px;
+}
+
+:root[data-ui-theme] .home-arrow.prev {
+  left: calc(var(--lg-rail) + 32px);
+}
+
+:root[data-ui-theme] .home-arrow.next {
+  right: 32px;
+}
+
+:root[data-ui-theme] .HomeDots {
+  right: 44px;
+  bottom: 40px;
+}
+
+:root[data-ui-theme] .HomeHero::after {
+  background:
+    linear-gradient(90deg, rgba(5, 12, 16, 0.34) 0%, rgba(5, 12, 16, 0.13) 38%, transparent 64%),
+    linear-gradient(0deg, rgba(5, 12, 16, 0.64) 0%, rgba(5, 12, 16, 0.1) 40%, transparent 58%),
+    linear-gradient(180deg, rgba(5, 12, 16, 0.42) 0%, transparent 24%);
+}
+
+/* Settings share the same rail geometry, so the product reads as one system. */
+:root[data-ui-theme] :is(.settings--sidebar, .application-settings) {
+  grid-template-columns: var(--lg-rail) minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+}
+
+:root[data-ui-theme] :is(.settings--sidebar, .application-settings) .settings-side-nav {
+  padding: 64px 18px 24px;
+}
+
+:root[data-ui-theme] .settings--sidebar .settings-body,
+:root[data-ui-theme] .application-settings__content {
+  padding-top: clamp(46px, 5.2vh, 64px);
+}
+
+:root[data-ui-theme] .application-settings__body {
+  min-height: 0;
+}
+
+@media (max-width: 820px) {
+  :root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) {
+    --lg-rail: 0px;
+  }
+
+  :root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar {
+    top: 44px;
+    right: 16px;
+    bottom: auto;
+    left: 16px;
+    width: auto;
+    height: 50px;
+    padding: 4px;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--lg-line-strong);
+    border-radius: 14px;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.095), rgba(255, 255, 255, 0.025)),
+      var(--lg-surface-strong);
+    box-shadow:
+      inset 0 1px 0 var(--lg-highlight),
+      0 14px 32px var(--lg-shadow);
+    backdrop-filter: blur(24px) saturate(1.3);
+    -webkit-backdrop-filter: blur(24px) saturate(1.3);
+  }
+
+  :root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar::before {
+    display: none;
+  }
+
+  :root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar .toolbar-side.left {
+    order: 1;
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+  }
+
+  :root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) .HomeModuleTabs {
+    order: 2;
+    flex: 1 1 auto;
+    flex-direction: row;
+    align-items: stretch;
+    width: auto;
+    height: 40px;
+    gap: 0;
+  }
+
+  :root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) .HomeModuleTabs .module-tab,
+  :root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) .HomeRoot .HomeModuleTabs .module-tab {
+    flex: 1 1 0;
+    width: auto;
+    height: 40px;
+    padding: 0 4px;
+    justify-content: center;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  :root[data-ui-theme] :is(.HomeRoot, .ExperienceRoot) > .ModuleToolbar .toolbar-side.right {
+    display: none;
+  }
+
+  :root[data-ui-theme] .ExperienceRoot {
+    padding: 104px 18px 12px;
+  }
+
+  :root[data-ui-theme] .HomeHoverOverlay {
+    left: 24px;
+    bottom: 78px;
+    width: calc(100% - 48px);
+  }
+
+  :root[data-ui-theme] .HomeHoverOverlay .HoverTitle {
+    font-size: clamp(36px, 10vw, 52px);
+  }
+
+  :root[data-ui-theme] .home-arrow.prev {
+    left: 20px;
+  }
+
+  :root[data-ui-theme] .home-arrow.next {
+    right: 20px;
+  }
+
+  :root[data-ui-theme] :is(.settings--sidebar, .application-settings) {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px;
+    padding: 0 8px;
+  }
+
+  :root[data-ui-theme] :is(.settings--sidebar, .application-settings) .settings-side-nav {
+    padding: 12px 4px 20px;
+  }
+
+  :root[data-ui-theme] :is(.settings--sidebar, .application-settings) .settings-side-nav__links {
+    margin-top: 58px;
+  }
+
+  :root[data-ui-theme] .settings--sidebar .settings-body,
+  :root[data-ui-theme] .application-settings__content {
+    padding-top: clamp(46px, 5.2vh, 64px);
+  }
+}
